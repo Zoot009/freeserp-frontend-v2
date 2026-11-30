@@ -6,6 +6,7 @@ import { Link } from "@/i18n/navigation"
 import { useAuth } from "@/lib/auth"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import axios from "@/lib/axios"
+import { api } from "@/lib/api"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
 
@@ -14,6 +15,20 @@ export default function BillingSuccessPage() {
   const { token } = useAuth()
   const [plan, setPlan] = useState<string | null>(null)
   const [attempts, setAttempts] = useState(0)
+  // A brand-new account that picked a plan during sign-up comes back here
+  // rather than finishing /flow, so it too goes on to "Create your first
+  // project". "No projects yet" is the test, which also covers sign-ups that
+  // never set the just-signed-up marker.
+  const [nextHref, setNextHref] = useState("/dashboard")
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    api
+      .get<unknown[]>("/api/projects")
+      .then((list) => { if (active && Array.isArray(list) && list.length === 0) setNextHref("/dashboard/projects?create=1") })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [token])
 
   // Self-heal: the plan flip normally happens asynchronously (webhook → billing
   // worker). If that's delayed or down the account stays "free" and the poll below
@@ -109,7 +124,7 @@ export default function BillingSuccessPage() {
         </p>
 
         <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 28, flexWrap: "wrap" }}>
-          <Link href="/dashboard" className="btn primary">
+          <Link href={nextHref} className="btn primary">
             {t("goToDashboard")}
           </Link>
           <Link href="/dashboard/billing" className="btn">

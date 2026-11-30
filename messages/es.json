@@ -1388,6 +1388,8 @@
     "colTrend": "Tendencia",
     "loading": "Cargando…",
     "admin": "Administración",
+    "firstKeywordLabel": "Palabra clave a seguir",
+    "firstKeywordHint": "Se sigue en Google en {country} · {device}. Puedes cambiarla.",
     "startLabel": "¿Cómo quieres empezar a rastrear palabras clave?",
     "autoTitle": "Búscalas por mí",
     "autoDesc": "Analizaremos tu página de inicio con IA y empezaremos a seguir las 10 palabras clave más fuertes para las que debería posicionarse.",

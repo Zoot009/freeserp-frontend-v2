@@ -1388,6 +1388,8 @@
     "colTrend": "Trend",
     "loading": "Wird geladen…",
     "admin": "Administration",
+    "firstKeywordLabel": "Zu verfolgendes Keyword",
+    "firstKeywordHint": "Wird bei Google in {country} · {device} verfolgt. Du kannst es ändern.",
     "startLabel": "Wie sollen wir mit dem Keyword-Tracking starten?",
     "autoTitle": "Für mich finden",
     "autoDesc": "Wir analysieren Ihre Startseite mit KI und verfolgen die 10 stärksten Keywords, für die sie ranken sollte.",

@@ -1388,6 +1388,8 @@
     "colTrend": "Tendance",
     "loading": "Chargement…",
     "admin": "Administration",
+    "firstKeywordLabel": "Mot-clé à suivre",
+    "firstKeywordHint": "Suivi sur Google en {country} · {device}. Vous pouvez le modifier.",
     "startLabel": "Comment voulez-vous commencer à suivre des mots-clés ?",
     "autoTitle": "Trouvez-les pour moi",
     "autoDesc": "Nous analyserons votre page d'accueil avec l'IA et commencerons à suivre les 10 mots-clés les plus forts sur lesquels elle devrait se positionner.",

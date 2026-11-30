@@ -1388,6 +1388,8 @@
     "colTrend": "Trend",
     "loading": "Loading…",
     "admin": "Admin",
+    "firstKeywordLabel": "Keyword to track",
+    "firstKeywordHint": "Tracked on Google in {country} · {device}. Edit it if you like.",
     "startLabel": "How should we start tracking keywords?",
     "autoTitle": "Find them for me",
     "autoDesc": "We'll scan your homepage with AI and start tracking the 10 strongest keywords it should rank for.",

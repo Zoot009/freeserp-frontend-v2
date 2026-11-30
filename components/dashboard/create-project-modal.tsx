@@ -18,7 +18,7 @@ import { useAuth } from "@/lib/auth"
 import { usePaidAccess } from "@/hooks/use-paid-access"
 import { api, ApiError } from "@/lib/api"
 import { Icon } from "./icons"
-import { normalizeDomain, projectNameFor } from "@/lib/pendingDomain"
+import { normalizeDomain, projectNameFor, type PendingKeyword } from "@/lib/pendingDomain"
 import { useRouter } from "@/i18n/navigation"
 
 // 402s that mean "this plan won't allow another project" — as opposed to a bad
@@ -46,9 +46,19 @@ export function CreateProjectModal<T>({
   onClose,
   onCreated,
   onPlanLimit,
+  initialDomain,
+  initialKeyword,
 }: {
   onClose: () => void
-  onCreated: (project: T) => void
+  /** `trackedKeyword`: the form also started tracking `initialKeyword`. */
+  onCreated: (project: T, info?: { trackedKeyword: boolean }) => void
+  /** Pre-filled domain: the one a visitor checked on the marketing site. */
+  initialDomain?: string
+  /**
+   * The keyword they checked with it. Only then does the form show a keyword
+   * field (pre-filled, editable); on create it starts tracking that keyword.
+   */
+  initialKeyword?: PendingKeyword | null
   /**
    * The account's plan cap was hit. Callers check this before opening the form
    * (see hooks/use-project-limit), so reaching it here means the client let the
@@ -62,7 +72,8 @@ export function CreateProjectModal<T>({
   // Reuses the strings the Rank Tracker's modal already had in all four
   // locales — no new keys, so this ships translated rather than English-only.
   const t = useTranslations("dashProjects")
-  const [raw, setRaw] = useState("")
+  const [raw, setRaw] = useState(initialDomain ?? "")
+  const [keyword, setKeyword] = useState(initialKeyword?.keyword ?? "")
   /**
    * Whether to read the site and suggest starter keywords.
    *
@@ -160,13 +171,24 @@ export function CreateProjectModal<T>({
        * that is not.
        */
       const id = (created as { id?: string } | null)?.id
+      // The checker's keyword, tracked in its own country and device. Its first
+      // check is the spend "Track this keyword free" asked for. A failure here
+      // still leaves the project, so the user adds the keyword by hand.
+      const kw = keyword.trim()
+      const trackedKeyword =
+        !!id && !!initialKeyword && !!kw &&
+        (await api
+          .post(`/api/projects/${id}/keywords`, {
+            keywords: [{ keyword: kw, location: initialKeyword.location, device: initialKeyword.device }],
+          })
+          .then(() => true, () => false))
       if (wantsAi && id) {
-        onCreated(created)
+        onCreated(created, { trackedKeyword })
         router.push(`/dashboard/project/${id}/keywords`)
         return
       }
 
-      onCreated(created)
+      onCreated(created, { trackedKeyword })
     } catch (err: unknown) {
       if (onPlanLimit && err instanceof ApiError && PLAN_LIMIT_CODES.has(err.code)) {
         onPlanLimit(err.code)
@@ -232,6 +254,24 @@ export function CreateProjectModal<T>({
                   <span className="tiny muted">{t("domainHint")}</span>
                 )}
               </div>
+              {initialKeyword && (
+                <div className="field">
+                  <label htmlFor="cp-keyword">{t("firstKeywordLabel")}</label>
+                  <input
+                    id="cp-keyword"
+                    className="input lg"
+                    type="text"
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                  />
+                  <span className="tiny muted">
+                    {t("firstKeywordHint", {
+                      country: initialKeyword.location.toUpperCase(),
+                      device: initialKeyword.device,
+                    })}
+                  </span>
+                </div>
+              )}
               {/* Two plain options rather than a checkbox: "find them for me"
                   and "I'll add my own" are different starting points, and a
                   ticked box hides the second one behind the absence of the

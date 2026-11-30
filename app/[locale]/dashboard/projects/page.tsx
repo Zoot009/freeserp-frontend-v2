@@ -18,9 +18,9 @@ import { track } from "@/lib/analytics"
 import {
   clearPendingDomain,
   clearPendingKeyword,
-  projectNameFor,
   readPendingDomain,
   readPendingKeyword,
+  type PendingKeyword,
 } from "@/lib/pendingDomain"
 import { ToolContext } from "@/components/dashboard/tool-context"
 import { CreateProjectModal } from "@/components/dashboard/create-project-modal"
@@ -363,6 +363,8 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [projectsLoading, setProjectsLoading] = useState(true)
   const [showAddProject, setShowAddProject] = useState(false)
+  // What the marketing checker handed over, to fill the create form in.
+  const [prefill, setPrefill] = useState<{ domain: string; keyword: PendingKeyword | null } | null>(null)
   const [showUpgrade, setShowUpgrade] = useState(false)
   const [usage, setUsage] = useState<UsageInfo | null>(null)
   // The plan's real cap. Falls back to the free default only until /api/usage
@@ -470,79 +472,40 @@ export default function ProjectsPage() {
     return () => clearInterval(interval)
   }, [verified, loadProjects, loadUsage])
 
-  // ?create=1 — the demo project's "create your own" CTA — opens the create
-  // modal once projects and usage are known, or the limit modal at the cap.
+  // Opens "Create your first project": ?create=1 (where every new sign-up lands
+  // after /flow, and the demo project's "create your own" CTA), or a domain
+  // brought from the marketing checker, which fills the form in together with
+  // its keyword. Waits for projects and usage: the cap check and the
+  // existing-project check below need the real numbers.
   const createParamRef = useRef(false)
   useEffect(() => {
     if (createParamRef.current || projectsLoading || !usage) return
     createParamRef.current = true
-    if (new URLSearchParams(window.location.search).get("create") !== "1") return
-    router.replace("/dashboard/projects")
-    if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
-    else setShowAddProject(true)
-  }, [projectsLoading, usage, projects.length, projectLimit, router])
-
-  // A visitor who previewed a domain on the marketing landing page arrives here
-  // with it in a cookie — create that project for them rather than dropping them
-  // on an empty dashboard. See lib/pendingDomain.ts for the handoff.
-  //
-  // Waits for projectsLoading to settle: the dedupe check below needs the real
-  // list, and acting on an empty in-flight list would create a duplicate.
-  const pendingDomainRef = useRef(false)
-  useEffect(() => {
-    if (!verified || projectsLoading || pendingDomainRef.current) return
+    const wantsCreate = new URLSearchParams(window.location.search).get("create") === "1"
+    if (wantsCreate) router.replace("/dashboard/projects")
 
     const domain = readPendingDomain()
-    if (!domain) return
-    pendingDomainRef.current = true
-    // Set when they came from the checker's "Track this keyword free".
     const tracked = readPendingKeyword()
-
-    // Cleared BEFORE the request, deliberately. If creation fails (free-plan
-    // project cap, offline, backend down) we do not want a cookie that retries
-    // on every single page load forever; the owner can add the project by hand.
+    // Read once: a form they dismiss is not forced on them at every page load.
     clearPendingDomain()
     clearPendingKeyword()
 
-    // Tracking it runs its first check, a spend the "Track this keyword" click
-    // asked for (unlike the AI keyword analysis below, which nobody did).
-    const trackKeyword = (projectId: string) =>
-      tracked
-        ? api.post(`/api/projects/${projectId}/keywords`, { keywords: [tracked] }).then(() => true, () => false)
-        : Promise.resolve(false)
-    const openKeywords = (projectId: string) => router.push(`/dashboard/project/${projectId}/keywords`)
-
-    const existing = projects.find((p) => p.domain?.toLowerCase().replace(/^www\./, "") === domain)
+    // Already a project for that domain: track the keyword there instead.
+    const existing = domain && projects.find((p) => p.domain?.toLowerCase().replace(/^www\./, "") === domain)
     if (existing) {
-      void trackKeyword(existing.id).then((ok) => ok && openKeywords(existing.id))
+      if (tracked) {
+        void api
+          .post(`/api/projects/${existing.id}/keywords`, { keywords: [tracked] })
+          .then(() => router.push(`/dashboard/project/${existing.id}/keywords`), () => undefined)
+      }
       return
     }
 
-    const wasEmpty = projects.length === 0
-    // autoKeywords off: nobody clicked anything here, so nothing may be spent.
-    // The server's default runs the paid keyword analysis and tracks its picks;
-    // the keywords page (?new=1) asks first instead, with the price on the button.
-    api
-      .post<ProjectSummary>("/api/projects", { name: projectNameFor(domain), domain, autoKeywords: false })
-      .then(async (created) => {
-        if (!created?.id) return
-        setProjects((prev) => [{ ...created, _count: { keywords: 0 } }, ...prev])
-        // Their keyword is already tracking, so they go to it rather than into the
-        // "pick some keywords" onboarding below.
-        if (await trackKeyword(created.id)) return openKeywords(created.id)
-        // Drop them straight into their first project so the landing-page story
-        // finishes where it promised. `?new=1` puts the keywords page into the
-        // onboarding flow (the "Analyzing…" screen → auto-open Add Keywords with
-        // AI suggestions) — same as the Add-project modal path below. Without it,
-        // a user arriving from the landing page silently skipped that screen and
-        // never saw the suggestions the backend already generated. With existing
-        // projects we stay put — a surprise redirect away from the grid would be worse.
-        if (wasEmpty) router.push(`/dashboard/project/${created.id}/keywords?new=1`)
-      })
-      .catch(() => {
-        /* Most likely the free-plan project cap. The grid still renders. */
-      })
-  }, [verified, projectsLoading, projects, router])
+    if (!wantsCreate && !domain) return
+    if (domain) setPrefill({ domain, keyword: tracked })
+    if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
+    else setShowAddProject(true)
+  }, [projectsLoading, usage, projects, projectLimit, router])
 
   if (loading || !user) {
     return (
@@ -577,13 +540,15 @@ export default function ProjectsPage() {
 
       {showAddProject && (
         <CreateProjectModal<ProjectSummary>
+          initialDomain={prefill?.domain}
+          initialKeyword={prefill?.keyword}
           onClose={() => setShowAddProject(false)}
           // The cap check above runs on a usage snapshot that can be stale (a
           // second tab, or a plan change). When the server refuses anyway, close
           // the form — its 402 already fired `billing:quota`, so the global
           // QuotaUpsellModal carries the upgrade path from here.
           onPlanLimit={() => setShowAddProject(false)}
-          onCreated={(p) => {
+          onCreated={(p, info) => {
             // POST /api/projects returns the bare project row — no `_count`,
             // which only the list query includes. Inserting it as-is made the
             // grid/list crash on `p._count.keywords` before the redirect below
@@ -607,7 +572,9 @@ export default function ProjectsPage() {
             // A query param rather than router state because state doesn't
             // survive the navigation, and this way a refresh mid-analysis still
             // lands the user back in the flow instead of on an empty table.
-            router.push(`/dashboard/project/${p.id}/keywords?new=1`)
+            // Their checker keyword is already tracking: show it, rather than
+            // the "pick some keywords" onboarding.
+            router.push(`/dashboard/project/${p.id}/keywords${info?.trackedKeyword ? "" : "?new=1"}`)
           }}
         />
       )}

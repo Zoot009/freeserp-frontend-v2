@@ -148,7 +148,11 @@ export default function FlowPage() {
     } finally { setBusy(false) }
   }
 
-  const goToDashboard = () => router.push("/dashboard")
+  // Every sign-up path (email, Google, Facebook, GitHub, email code, One Tap)
+  // ends here, so this is where a new account is sent to "Create your first
+  // project". The projects page fills it in from the marketing checker's
+  // domain and keyword when there are any.
+  const goToDashboard = () => router.push("/dashboard/projects?create=1")
 
   // Credit tiers check out by slug — the rate card knows plans by their key,
   // and the server resolves it to a plan id. No worker count and no interval:
