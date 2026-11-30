@@ -6,6 +6,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const withNextIntl = createNextIntlPlugin() // reads ./i18n/request.ts
 
+const MARKETING_URL = 'https://freeserp.com'
+
+// Never indexed (see headers()): team-only pages and user-created share links.
+const NOINDEX_PATHS = ['/team-b4ada0c0962365f0cd6a669c', '/ai-chat/build', '/s', '/share']
+const NOINDEX = { key: 'X-Robots-Tag', value: 'noindex, nofollow' }
+
+/** A 307 for `source`, plus its /en|es|fr|de-prefixed twin (see redirects() below). */
+const withLocales = (source, destination) => [
+  { source, destination, permanent: false },
+  { source: `/:locale(en|es|fr|de)${source}`, destination: `/:locale${destination}`, permanent: false },
+]
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
@@ -47,6 +59,25 @@ const nextConfig = {
       { source: '/dashboard/llm-tracker/:path*', destination: '/dashboard/ai-prompt-tracker', permanent: false },
       { source: '/:locale(en|es|fr|de)/dashboard/llm-tracker', destination: '/:locale/dashboard/ai-prompt-tracker', permanent: false },
       { source: '/:locale(en|es|fr|de)/dashboard/llm-tracker/:path*', destination: '/:locale/dashboard/ai-prompt-tracker', permanent: false },
+
+      // Retired dashboard pages (deleted in git history) and old or mistyped tool
+      // URLs, which all 404'd. Same 307 reasoning as above.
+      ...withLocales('/dashboard/home', '/dashboard'),
+      ...withLocales('/dashboard/delivery-work', '/dashboard'),
+      ...withLocales('/dashboard/onpage-audit', '/dashboard/page-audit'),
+      ...withLocales('/dashboard/onpage-audit/results', '/dashboard/page-audit'),
+      ...withLocales('/ranking-checker', '/dashboard/serp-checker'),
+      ...withLocales('/serp-dashboard', '/dashboard/serp-checker'),
+      ...withLocales('/google-map-audit', '/dashboard/google-maps-audit'),
+      ...withLocales('/audit-site', '/dashboard/site-audit'),
+      ...withLocales('/chat-ai', '/dashboard/chatbot-builder'),
+
+      // Case-study pages moved to the marketing site; links shared from the app host keep working.
+      {
+        source: '/team-b4ada0c0962365f0cd6a669c/agency/:agency/casestudy/:client',
+        destination: `${MARKETING_URL}/team-b4ada0c0962365f0cd6a669c/agency/:agency/casestudy/:client`,
+        permanent: false,
+      },
     ]
   },
   async rewrites() {
@@ -75,6 +106,13 @@ const nextConfig = {
           },
         ],
       },
+      // User-created and team-only pages stay out of search indexes. The pages
+      // also set robots metadata; the header covers every path under these
+      // prefixes, including ones added later or that forget their metadata.
+      ...NOINDEX_PATHS.flatMap((p) => [
+        { source: `${p}/:path*`, headers: [NOINDEX] },
+        { source: `/:locale(en|es|fr|de)${p}/:path*`, headers: [NOINDEX] },
+      ]),
     ]
   },
 }
