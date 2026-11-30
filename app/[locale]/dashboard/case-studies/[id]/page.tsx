@@ -30,7 +30,8 @@ const EMPTY = {
   hiddenSites: "",
   ownSites: "",
   qrUrl: "",
-  hideQr: false,
+  // New case studies start with the QR code hidden; saved ones keep their choice.
+  hideQr: true,
 }
 type Form = typeof EMPTY
 type TextKey = Exclude<keyof Form, "hideQr">
