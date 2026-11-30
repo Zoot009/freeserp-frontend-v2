@@ -11,7 +11,7 @@ import { facebookLogin, isFacebookConfigured } from "@/lib/facebook"
 import { isGithubConfigured, startGithubLogin } from "@/lib/github"
 import gsap from "gsap"
 import Image from "next/image"
-import { persistPendingDomain } from "@/lib/pendingDomain"
+import { persistPendingDomain, persistPendingKeyword } from "@/lib/pendingDomain"
 
 export default function SignupPage() {
   return (
@@ -46,9 +46,16 @@ function SignupForm() {
 
   useEffect(() => {
     if (!authLoading && user) {
+      // ?new=1: the marketing checker's Google One Tap just created this account
+      // there, so it is the same first sign-up the Google button below handles.
+      if (searchParams.get("new") === "1") {
+        try { sessionStorage.setItem("fs_just_signed_up", "1") } catch {}
+        router.replace("/flow")
+        return
+      }
       router.push("/dashboard")
     }
-  }, [user, authLoading, router])
+  }, [user, authLoading, router, searchParams])
 
   // Arriving from the marketing landing page's dashboard preview. The domain
   // normally travels in a `.freeserp.com` cookie; this re-writes it on the app's
@@ -57,8 +64,18 @@ function SignupForm() {
   // visits). Must happen HERE — the redirect above drops the query string, so
   // /dashboard/projects never sees it otherwise.
   useEffect(() => {
-    if (pendingDomain) persistPendingDomain(pendingDomain)
-  }, [pendingDomain])
+    if (!pendingDomain) return
+    persistPendingDomain(pendingDomain)
+    // "Track this keyword free": the checked keyword rides along so the first
+    // project starts tracking it (see the projects page).
+    if (keyword) {
+      persistPendingKeyword({
+        keyword,
+        location: searchParams.get("country") || "",
+        device: searchParams.get("device") === "mobile" ? "mobile" : "desktop",
+      })
+    }
+  }, [pendingDomain, keyword, searchParams])
 
   const googleLogin = useGoogleLogin({
     scope: "openid email profile",

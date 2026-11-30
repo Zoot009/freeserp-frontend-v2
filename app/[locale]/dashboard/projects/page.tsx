@@ -15,7 +15,13 @@ import { Favicon } from "@/components/favicon"
 import { displayDomain } from "@/lib/utils"
 import { trackEvent, trackMilestone, trackOpenAiConversion } from "@/lib/track"
 import { track } from "@/lib/analytics"
-import { clearPendingDomain, projectNameFor, readPendingDomain } from "@/lib/pendingDomain"
+import {
+  clearPendingDomain,
+  clearPendingKeyword,
+  projectNameFor,
+  readPendingDomain,
+  readPendingKeyword,
+} from "@/lib/pendingDomain"
 import { ToolContext } from "@/components/dashboard/tool-context"
 import { CreateProjectModal } from "@/components/dashboard/create-project-modal"
 import { DEMO_ID } from "@/lib/demo/shared"
@@ -489,13 +495,28 @@ export default function ProjectsPage() {
     const domain = readPendingDomain()
     if (!domain) return
     pendingDomainRef.current = true
+    // Set when they came from the checker's "Track this keyword free".
+    const tracked = readPendingKeyword()
 
     // Cleared BEFORE the request, deliberately. If creation fails (free-plan
     // project cap, offline, backend down) we do not want a cookie that retries
     // on every single page load forever; the owner can add the project by hand.
     clearPendingDomain()
+    clearPendingKeyword()
 
-    if (projects.some((p) => p.domain?.toLowerCase().replace(/^www\./, "") === domain)) return
+    // Tracking it runs its first check, a spend the "Track this keyword" click
+    // asked for (unlike the AI keyword analysis below, which nobody did).
+    const trackKeyword = (projectId: string) =>
+      tracked
+        ? api.post(`/api/projects/${projectId}/keywords`, { keywords: [tracked] }).then(() => true, () => false)
+        : Promise.resolve(false)
+    const openKeywords = (projectId: string) => router.push(`/dashboard/project/${projectId}/keywords`)
+
+    const existing = projects.find((p) => p.domain?.toLowerCase().replace(/^www\./, "") === domain)
+    if (existing) {
+      void trackKeyword(existing.id).then((ok) => ok && openKeywords(existing.id))
+      return
+    }
 
     const wasEmpty = projects.length === 0
     // autoKeywords off: nobody clicked anything here, so nothing may be spent.
@@ -503,9 +524,12 @@ export default function ProjectsPage() {
     // the keywords page (?new=1) asks first instead, with the price on the button.
     api
       .post<ProjectSummary>("/api/projects", { name: projectNameFor(domain), domain, autoKeywords: false })
-      .then((created) => {
+      .then(async (created) => {
         if (!created?.id) return
         setProjects((prev) => [{ ...created, _count: { keywords: 0 } }, ...prev])
+        // Their keyword is already tracking, so they go to it rather than into the
+        // "pick some keywords" onboarding below.
+        if (await trackKeyword(created.id)) return openKeywords(created.id)
         // Drop them straight into their first project so the landing-page story
         // finishes where it promised. `?new=1` puts the keywords page into the
         // onboarding flow (the "Analyzing…" screen → auto-open Add Keywords with

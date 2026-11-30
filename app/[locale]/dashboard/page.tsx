@@ -23,7 +23,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
-import { Link } from "@/i18n/navigation"
+import { Link, useRouter } from "@/i18n/navigation"
+import { readPendingDomain } from "@/lib/pendingDomain"
 import { Plus } from "lucide-react"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -257,6 +258,12 @@ export default function SeoDashboardPage() {
   // Site crawl is paid; the free plan is the Google rank tracker only.
   const { user } = useAuth()
   const { paid } = usePaidAccess(user?.id)
+  const router = useRouter()
+  // Sign-up ends here, but the domain (and keyword) a visitor brought from the
+  // marketing site is turned into their project by the projects page.
+  useEffect(() => {
+    if (readPendingDomain()) router.replace("/dashboard/projects")
+  }, [router])
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [detail, setDetail] = useState<ProjectDetail | null>(null)
