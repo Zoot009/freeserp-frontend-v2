@@ -61,9 +61,9 @@ const RECOMMENDED_PLAN_KEY = "plan:pro-monthly"
 // credits/catalog.ts. GET /api/credits/rates is the source of truth; this only
 // keeps the step from rendering an empty card row if that call fails.
 const FALLBACK_PLANS: CreditPlan[] = [
-  { key: "plan:starter-monthly", credits: 120, priceCents: 900, currency: "USD" },
-  { key: "plan:pro-monthly", credits: 1000, priceCents: 4900, currency: "USD" },
-  { key: "plan:agency-3k-monthly", credits: 3000, priceCents: 12900, currency: "USD" },
+  { key: "plan:starter-monthly", credits: 500, priceCents: 900, currency: "USD" },
+  { key: "plan:pro-monthly", credits: 4000, priceCents: 4900, currency: "USD" },
+  { key: "plan:agency-3k-monthly", credits: 12500, priceCents: 12900, currency: "USD" },
 ]
 const FALLBACK_FREE_MONTHLY = 100
 const PLAN_FEATURES = [
