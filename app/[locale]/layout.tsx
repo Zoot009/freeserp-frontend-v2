@@ -58,35 +58,14 @@ export async function generateMetadata({
     authors: [{ name: "FreeSERP" }],
     creator: "FreeSERP",
     publisher: "FreeSERP",
-    robots: {
-      index: true,
-      follow: false,
-      googleBot: {
-        index: true,
-        follow: false,
-        "max-image-preview": "large",
-        "max-snippet": -1,
-      },
-    },
+    // The app is never indexed (next.config.mjs sends X-Robots-Tag too).
+    robots: { index: false, follow: false },
     verification: {
       google: "QGo2Ztv0zBp46hWn61UrO_W2X7VISQXn47TE4uOKG5g",
     },
     icons: {
       icon: "/favicon.ico",
       apple: "/favicon.ico",
-    },
-    alternates: {
-      // English lives at the root (localePrefix: 'as-needed'); others are prefixed.
-      languages: {
-        "x-default": "/",
-        en: "/",
-        es: "/es",
-        fr: "/fr",
-        de: "/de",
-      },
-      types: {
-        "application/rss+xml": "/feed.xml",
-      },
     },
     openGraph: {
       type: "website",

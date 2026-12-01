@@ -8,8 +8,10 @@ const withNextIntl = createNextIntlPlugin() // reads ./i18n/request.ts
 
 const MARKETING_URL = 'https://freeserp.com'
 
-// Never indexed (see headers()): team-only pages and user-created share links.
-const NOINDEX_PATHS = ['/team-b4ada0c0962365f0cd6a669c', '/ai-chat/build', '/s', '/share']
+// The app is never indexed, on any path: the marketing site (freeserp.com) is what
+// ranks. A header rather than only page metadata, so it also covers pages that set
+// their own robots, ones added later, and non-HTML responses. robots.txt must keep
+// allowing these paths, or Google can never fetch them to see the header.
 const NOINDEX = { key: 'X-Robots-Tag', value: 'noindex, nofollow' }
 
 /** A 307 for `source`, plus its /en|es|fr|de-prefixed twin (see redirects() below). */
@@ -100,19 +102,13 @@ const nextConfig = {
           { key: 'X-XSS-Protection',              value: '1; mode=block' },
           { key: 'Referrer-Policy',               value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy',            value: 'camera=(), microphone=(), geolocation=()' },
+          NOINDEX,
           {
             key: 'Strict-Transport-Security',
             value: 'max-age=63072000; includeSubDomains; preload',
           },
         ],
       },
-      // User-created and team-only pages stay out of search indexes. The pages
-      // also set robots metadata; the header covers every path under these
-      // prefixes, including ones added later or that forget their metadata.
-      ...NOINDEX_PATHS.flatMap((p) => [
-        { source: `${p}/:path*`, headers: [NOINDEX] },
-        { source: `/:locale(en|es|fr|de)${p}/:path*`, headers: [NOINDEX] },
-      ]),
     ]
   },
 }

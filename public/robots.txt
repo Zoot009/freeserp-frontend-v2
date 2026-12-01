@@ -1,14 +1,5 @@
-# https://www.robotstxt.org/robotstxt.html
+# The app is noindex on every page (X-Robots-Tag and meta robots). Crawling stays
+# allowed so search engines can fetch the pages and see that; blocking them here
+# would leave already-known URLs in the index. Login and data are behind auth.
 User-agent: *
 Allow: /
-
-# Disallow admin and dashboard pages from crawling
-Disallow: /dashboard
-Disallow: /login
-Disallow: /signup
-Disallow: /verify-email
-Disallow: /reset-password
-Disallow: /forgot-password
-
-# Sitemap
-Sitemap: https://freeserp.com/sitemap.xml

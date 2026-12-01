@@ -3,7 +3,7 @@
 // the attribution system (lib/utm.ts), so events stitch to the same user at signup.
 // Gated on cookie consent, matching UtmCapture.
 
-import { getVisitorId } from "@/lib/utm"
+import { trackingAuth, trackingQuery, getVisitorId } from "@/lib/utm"
 
 const SESSION_ID_KEY = "fs_session_id"
 const BATCH_SIZE = 10
@@ -71,8 +71,10 @@ function consentGranted(): boolean {
 }
 
 function send(body: string, useBeacon: boolean) {
-  const url = "/api/events"
-  if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+  const url = `/api/events${trackingQuery()}`
+  const auth = trackingAuth()
+  // A beacon can't carry the login, so a signed-in user's batch goes by keepalive fetch.
+  if (useBeacon && !auth.Authorization && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
     try {
       navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))
       return
@@ -82,7 +84,7 @@ function send(body: string, useBeacon: boolean) {
   }
   void fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...auth },
     body,
     keepalive: true,
     credentials: "include",
@@ -219,8 +221,10 @@ export function initHeatmap(): void {
 }
 
 function sendHeatmap(body: string, useBeacon: boolean): void {
-  const url = "/api/events/heatmap"
-  if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+  const url = `/api/events/heatmap${trackingQuery()}`
+  const auth = trackingAuth()
+  // A beacon can't carry the login, so a signed-in user's batch goes by keepalive fetch.
+  if (useBeacon && !auth.Authorization && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
     try {
       navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))
       return
@@ -230,7 +234,7 @@ function sendHeatmap(body: string, useBeacon: boolean): void {
   }
   void fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...auth },
     body,
     keepalive: true,
     credentials: "include",

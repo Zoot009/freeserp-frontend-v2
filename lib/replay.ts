@@ -7,7 +7,7 @@
 "use client"
 
 import type { eventWithTime } from "rrweb"
-import { getVisitorId } from "@/lib/utm"
+import { trackingAuth, trackingQuery, getVisitorId } from "@/lib/utm"
 import { getSessionId } from "@/lib/analytics"
 
 const REPLAY_ENDPOINT = "/api/events/replay"
@@ -27,14 +27,14 @@ function send(useBeacon: boolean) {
   const body = JSON.stringify({ visitorId: getVisitorId(), sessionId: getSessionId(), source: "app", events })
 
   if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
-    if (navigator.sendBeacon(REPLAY_ENDPOINT, new Blob([body], { type: "application/json" }))) return
+    if (navigator.sendBeacon(REPLAY_ENDPOINT + trackingQuery(), new Blob([body], { type: "application/json" }))) return
   }
   // `keepalive` caps the request body at ~64 KiB in most browsers — same limit
   // sendBeacon has. The FullSnapshot chunk is routinely several hundred KB, so only
   // the actual page-hide path (useBeacon) sets keepalive; the periodic flush must not.
-  fetch(REPLAY_ENDPOINT, {
+  fetch(REPLAY_ENDPOINT + trackingQuery(), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...trackingAuth() },
     body,
     keepalive: useBeacon,
     credentials: "include",

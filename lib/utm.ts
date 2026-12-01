@@ -4,7 +4,7 @@
 // for when touches fire, and lib/auth.tsx for how the visitor id is linked to a
 // user at signup.
 
-import { api } from "@/lib/api"
+import { api, getAccessToken } from "@/lib/api"
 
 const VISITOR_ID_KEY = "fs_visitor_id"
 const TOUCH_DEDUPE_PREFIX = "fs_touch_"
@@ -115,6 +115,43 @@ function readVisitorCookie(): string | null {
 // links up. Migrates any pre-existing localStorage id so current app visitors keep
 // their id (and already-recorded touches). Falls back to an ephemeral id when both
 // cookies and storage are unavailable (private mode) so a touch can still fire.
+/**
+ * Flags the backend uses to keep a hit out of visitor analytics (backend
+ * shared/trafficFilter.ts); empty for a normal visitor.
+ *  - automated=1: the browser is driven by a script. navigator.webdriver is set by
+ *    Puppeteer, Playwright and Selenium even behind a normal user agent, and a
+ *    headless browser reports no languages.
+ *  - internal=1: our own team. Visiting any page with ?fs_internal=1 marks this browser
+ *    for good (?fs_internal=0 unmarks it), for teammates whose IP changes; and any
+ *    host other than production (localhost, previews, staging) is development or QA.
+ */
+/**
+ * The signed-in user's token for a tracking call, so the backend links the event to the
+ * account. The app authenticates with this header, not a cookie, so without it almost
+ * every app event was anonymous. sendBeacon can't carry headers: callers use a keepalive
+ * fetch instead whenever there is a token.
+ */
+export function trackingAuth(): Record<string, string> {
+  const token = getAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+export function trackingQuery(): string {
+  if (typeof window === "undefined") return ""
+  const flags: string[] = []
+  if (navigator.webdriver === true || !navigator.languages?.length) flags.push("automated=1")
+  try {
+    const mark = new URLSearchParams(window.location.search).get("fs_internal")
+    if (mark === "1") localStorage.setItem("fs_internal", "1")
+    if (mark === "0") localStorage.removeItem("fs_internal")
+    const production = /(^|\.)freeserp\.com$/.test(window.location.hostname)
+    if (localStorage.getItem("fs_internal") === "1" || !production) flags.push("internal=1")
+  } catch {
+    // No localStorage: count the hit as a visitor.
+  }
+  return flags.length ? `?${flags.join("&")}` : ""
+}
+
 export function getVisitorId(): string {
   if (typeof window === "undefined") return ""
   const fromCookie = readVisitorCookie()
@@ -203,7 +240,7 @@ export async function recordTouch(
     // sessionStorage unavailable — fall through and record (best-effort).
   }
   try {
-    await api.post("/api/attribution/touch", { visitorId: getVisitorId(), ...payload })
+    await api.post(`/api/attribution/touch${trackingQuery()}`, { visitorId: getVisitorId(), ...payload })
     if (sessionKey) {
       try {
         sessionStorage.setItem(sessionKey, "1")

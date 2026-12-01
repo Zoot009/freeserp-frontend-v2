@@ -15,9 +15,27 @@ import { persistPendingDomain, persistPendingKeyword } from "@/lib/pendingDomain
 
 export default function SignupPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<SignupFallback />}>
       <SignupForm />
     </Suspense>
+  )
+}
+
+// The form reads the URL (useSearchParams), so it only renders in the browser. This is
+// what the server sends in its place: before JavaScript runs, and for browsers or
+// crawlers without it, the page says what it is instead of being blank.
+function SignupFallback() {
+  const t = useTranslations("signup")
+  return (
+    <main className="min-h-screen bg-white text-slate-900 flex items-center justify-center px-6">
+      <div className="max-w-sm text-center">
+        <h1 className="text-3xl font-bold tracking-tight">{t("title")}</h1>
+        <p className="mt-3 text-slate-600">{t("subtitleDefault")}</p>
+        <noscript>
+          <p className="mt-6 text-sm text-slate-700">{t("noscript")}</p>
+        </noscript>
+      </div>
+    </main>
   )
 }
 
