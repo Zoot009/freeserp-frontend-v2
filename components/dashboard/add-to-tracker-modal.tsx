@@ -32,7 +32,6 @@ import {
   useCredits,
 } from "@/lib/credits"
 import { freeAddedNote } from "@/lib/billing-config"
-import { track } from "@/lib/analytics"
 import { Icon } from "@/components/dashboard/icons"
 import { Dropdown } from "@/components/dashboard/dropdown"
 import { EnginePicker } from "@/components/dashboard/engine-picker"
@@ -64,7 +63,8 @@ export function AddToTrackerModal({
   keywords,
   projectId: fixedProjectId,
   projectLabel,
-  source,
+  // `source` stays in the props for callers; the keywords_added event is now
+  // recorded by the API, which doesn't need it.
   defaultLocation,
   plan,
   onClose,
@@ -279,7 +279,6 @@ export function AddToTrackerModal({
       } else {
         toast.success(freeAddedNote(added, checksLeft) ?? `Added ${added} keyword${added === 1 ? "" : "s"} to the rank tracker.`)
       }
-      track("keywords_added", { projectId, count: selected.length, source })
       onAdded?.(added)
       onClose()
     } catch (err: unknown) {

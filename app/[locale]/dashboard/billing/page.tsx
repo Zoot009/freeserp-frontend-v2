@@ -56,6 +56,9 @@ interface Subscription {
   // Included by GET /api/billing/subscription; the slug tells us the billing
   // interval (workers = monthly, workers-annual = yearly).
   plan?: { slug: string } | null
+  // Scheduled cancellation keeps paid benefits until currentPeriodEnd; expired
+  // means they are over and automatic checks are paused (data kept).
+  state?: "none" | "active" | "cancel_scheduled" | "expired"
 }
 
 interface WorkersPreview {
@@ -540,6 +543,7 @@ function WorkerBillingPage() {
         <div className="card">
           <div className="card-h">
             <div className="t">{t("subscription")}</div>
+            {!isPaid && sub?.state === "expired" && <span className="chip warn">{t("statusEnded")}</span>}
             {isPaid && sub && (
               <span className={"chip " + (sub.cancelAtPeriodEnd ? "warn" : "pos")}>
                 {sub.cancelAtPeriodEnd ? t("statusCancelsSoon") : sub.status === "trialing" ? t("statusTrial") : t("statusActive")}
@@ -547,7 +551,15 @@ function WorkerBillingPage() {
             )}
           </div>
 
-          {!isPaid || !sub ? (
+          {!isPaid && sub?.state === "expired" ? (
+            <>
+              <div className="tiny" style={{ padding: "8px 10px", borderRadius: "var(--r-sm)", background: "var(--warn-soft)", color: "var(--warn)" }}>
+                {t("expiredNotice", { date: formatDate(sub.currentPeriodEnd) })}
+              </div>
+              <div className="divider" />
+              <Link href="/pricing?clicked-buy-button"><button className="btn primary">{t("reactivate")}</button></Link>
+            </>
+          ) : !isPaid || !sub ? (
             <div className="tiny muted">{t("noSubscription")}</div>
           ) : (
             <>

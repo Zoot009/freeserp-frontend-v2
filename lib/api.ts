@@ -205,6 +205,22 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise
 }
 
+/**
+ * The visitor id lib/utm already minted (cookie first, then localStorage), or
+ * null. Read-only on purpose: minting stays in lib/utm, which imports this file
+ * and so can't be imported back.
+ */
+function existingVisitorId(): string | null {
+  if (typeof window === "undefined") return null
+  const m = document.cookie.match(/(?:^|;\s*)fs_visitor_id=([^;]+)/)
+  if (m) return decodeURIComponent(m[1])
+  try {
+    return localStorage.getItem("fs_visitor_id")
+  } catch {
+    return null
+  }
+}
+
 export async function apiRequest<T = unknown>(path: string, init: RequestInitWithJson = {}): Promise<T> {
   // Demo reports never reach the network: their data is generated in-process
   // and every write is refused (lib/demo/index.ts).
@@ -222,6 +238,11 @@ export async function apiRequest<T = unknown>(path: string, init: RequestInitWit
       ...(headers as Record<string, string> | undefined),
     }
     if (token && !skipAuth) h["Authorization"] = `Bearer ${token}`
+    // The backend records product actions (project created, keywords added,
+    // rank check, checkout) at the API; this keeps them on the same visitor
+    // timeline as the page views around them.
+    const vid = existingVisitorId()
+    if (vid) h["X-Visitor-Id"] = vid
     return h
   }
 

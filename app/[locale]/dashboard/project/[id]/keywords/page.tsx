@@ -32,7 +32,6 @@ import { DEMO_ID } from "@/lib/demo/shared"
 import { RANK_TRACKER_CREATE_HREF } from "@/lib/demo/rank-tracker"
 import { Flag } from "@/components/flag"
 import { trackOnce, trackMilestone } from "@/lib/track"
-import { track } from "@/lib/analytics"
 import {
   PosCell,
   DeltaCell,
@@ -794,7 +793,6 @@ function AddKeywordsModal({
       // keywords — let the backend decide (deduped per account, so it won't
       // re-fire on a later new project the way the old per-browser guard could).
       if (currentCount === 0) void trackMilestone("first-set-keywords-added")
-      track("keywords_added", { projectId, count: lines.length })
       onAdded(device, selectedEngines)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to add keywords")
@@ -1861,7 +1859,7 @@ export default function ProjectKeywordsPage() {
       )
       setLockedKwIds(new Set(res?.skippedKeywordIds ?? []))
       if (isFirstCheck) trackOnce("first-rank-check-button-clicked")
-      track("rank_check_run", { projectId: project.id, keywordCount: keywordIds?.length ?? project.keywords.length })
+      // rank_check_run and keywords_added are recorded by the API, from every page.
       setSelectedKeywords(new Set())
       advanceFromStep(3)
       setTimeout(load, 2000)

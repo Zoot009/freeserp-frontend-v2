@@ -159,7 +159,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const login = useCallback(async ({ email, password }: LoginData) => {
-    const res = await api.post<AuthResponse>("/api/auth/login", { email, password }, { skipAuth: true })
+    // visitorId lets the backend credit this browser's campaign touches (an email
+    // click on a new device) to the account.
+    const res = await api.post<AuthResponse>("/api/auth/login", { email, password, visitorId: getVisitorId() }, { skipAuth: true })
     handleAuth(res)
     return { emailVerified: res.user.emailVerified ?? true }
   }, [])

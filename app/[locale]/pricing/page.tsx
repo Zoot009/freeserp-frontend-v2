@@ -190,7 +190,9 @@ function PricingPageInner() {
   const handleUpgrade = async () => {
     // Buy intent — fire the GTM conversion before any redirect to checkout/login.
     trackEvent("clicked-buy-button")
-    track("checkout_started")
+    // Buy intent, signed in or not. The real checkout_started is recorded by the
+    // API once a checkout session actually exists.
+    track("buy_clicked")
     if (!user || !token) {
       router.push("/login?next=/pricing")
       return
