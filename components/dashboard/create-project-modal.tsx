@@ -182,13 +182,11 @@ export function CreateProjectModal<T>({
             keywords: [{ keyword: kw, location: initialKeyword.location, device: initialKeyword.device }],
           })
           .then(() => true, () => false))
-      if (wantsAi && id) {
-        onCreated(created, { trackedKeyword })
-        router.push(`/dashboard/project/${id}/keywords`)
-        return
-      }
-
       onCreated(created, { trackedKeyword })
+      // Either choice lands inside the new project's Google Rank Tracker — the
+      // manual path used to leave the user on whatever page opened the modal
+      // (the Overview), with no sign of where the project went.
+      if (id) router.push(`/dashboard/project/${id}/keywords`)
     } catch (err: unknown) {
       if (onPlanLimit && err instanceof ApiError && PLAN_LIMIT_CODES.has(err.code)) {
         onPlanLimit(err.code)

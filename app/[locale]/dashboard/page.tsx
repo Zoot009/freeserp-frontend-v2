@@ -865,10 +865,8 @@ export default function SeoDashboardPage() {
           </>
         )}
 
-        {/* Created here, stays here: the new project is prepended to the list
-            and selected, so the dashboard behind the modal is already showing it
-            when the modal closes. It reaches the Rank Tracker by virtue of being
-            the same /api/projects list. */}
+        {/* The modal navigates into the new project's Rank Tracker on success;
+            this only keeps local state consistent for the moment before it does. */}
         {showCreate && (
           <CreateProjectModal<ProjectSummary>
             onClose={() => setShowCreate(false)}

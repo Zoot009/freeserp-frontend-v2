@@ -58,6 +58,11 @@ import {
 
 type Item = { key: string; url: string; icon: React.ComponentType<{ className?: string }>; soon?: boolean }
 
+// The only tools a free account can run. Everything else in the nav (bar `soon`
+// and the in-house TEAM group) is behind requirePaidPlan on the server and gets
+// a "Paid" tag; keep this in step with paid-tool-gate.tsx.
+const FREE_KEYS = new Set(["overview", "googleTracker", "keywords"])
+
 // Overview sits above the first group label, on its own — it is the page every
 // other item is a drill-down from, so filing it under a category would put the
 // root of the product inside one of its branches.
@@ -203,7 +208,7 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
   const DIVIDER =
     "before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:h-px before:bg-sidebar-border before:transition-transform before:duration-200 before:ease-linear group-data-[collapsible=icon]:before:translate-y-[10px]"
 
-  const Group = ({ labelKey, items }: { labelKey?: string; items: Item[] }) => (
+  const Group = ({ labelKey, items, tags = true }: { labelKey?: string; items: Item[]; tags?: boolean }) => (
     <SidebarGroup className={labelKey ? DIVIDER : undefined}>
       {labelKey && <SidebarGroupLabel>{t(labelKey)}</SidebarGroupLabel>}
       <SidebarMenu>
@@ -232,6 +237,14 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
                 <Link href={it.url} onClick={() => setOpenMobile(false)}>
                   <Icon />
                   <span>{t(it.key)}</span>
+                  {tags && (
+                    <Badge
+                      variant={FREE_KEYS.has(it.key) ? "outline" : "secondary"}
+                      className="ml-auto text-[10px] px-1.5 py-0 group-data-[collapsible=icon]:hidden"
+                    >
+                      {t(FREE_KEYS.has(it.key) ? "freeTag" : "paidTag")}
+                    </Badge>
+                  )}
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -260,7 +273,7 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
       </SidebarHeader>
 
       <SidebarContent className="scrollbar-thin overflow-y-auto" data-lenis-prevent>
-        {user?.inhouse && <Group labelKey="teamTools" items={TEAM} />}
+        {user?.inhouse && <Group labelKey="teamTools" items={TEAM} tags={false} />}
         <Group items={PRIMARY} />
         <Group labelKey="searchEngine" items={SEARCH_ENGINE} />
         <Group labelKey="gmb" items={GMB} />
