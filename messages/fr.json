@@ -2178,6 +2178,14 @@
     "thanks": "Merci, cela nous aide beaucoup.",
     "backHome": "Retour à FreeSerp"
   },
+  "referral": {
+    "title": "Offrez {give} crédits, recevez-en {get}",
+    "body": "Partagez votre lien avec un collègue ou un client. À son premier paiement, il reçoit {give} crédits et vous {get}.",
+    "linkLabel": "Votre lien de parrainage",
+    "copy": "Copier le lien",
+    "copied": "Copié",
+    "stats": "{rewarded} récompensés · {pending} en attente d'un premier paiement · {remaining} récompenses restantes cette année"
+  },
   "unsubscribe": {
     "title": "Se désabonner des e-mails marketing",
     "loading": "Vérification de vos préférences…",

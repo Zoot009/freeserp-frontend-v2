@@ -1,5 +1,6 @@
 "use client"
 
+import { captureReferral } from "@/lib/referral"
 import { useEffect, useRef, useState } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
 import { hasAnyUtm, readUtm, recordTouch, type Utm } from "@/lib/utm"
@@ -113,6 +114,12 @@ export function UtmCapture() {
       void recordTouch({ referrer, landingPath: pathname })
     }
   }, [consentGranted, pathname, searchParams, entry])
+
+  // Remember a ?ref= referral code. Not consent-gated: it is how the visitor's
+  // own signup bonus reaches them, not tracking (lib/referral).
+  useEffect(() => {
+    if (typeof window !== "undefined") captureReferral(window.location.search)
+  }, [])
 
   // Register the click-heatmap listener once (the handler re-checks consent).
   useEffect(() => {

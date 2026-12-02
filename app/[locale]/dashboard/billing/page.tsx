@@ -1,5 +1,6 @@
 "use client"
 
+import { ReferralCard } from "@/components/dashboard/referral-card"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useTranslations } from "next-intl"
@@ -741,7 +742,17 @@ export default function BillingPage() {
   }
 
   if (credits?.mode === "credits") {
-    return <CreditsBilling highlight={searchParams.get("plan") ?? searchParams.get("topup")} />
+    return (
+      <>
+        <CreditsBilling highlight={searchParams.get("plan") ?? searchParams.get("topup")} />
+        <ReferralCard />
+      </>
+    )
   }
-  return <WorkerBillingPage />
+  return (
+    <>
+      <WorkerBillingPage />
+      <ReferralCard />
+    </>
+  )
 }

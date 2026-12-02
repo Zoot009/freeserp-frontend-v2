@@ -501,9 +501,21 @@ export default function ProjectsPage() {
     }
 
     if (!wantsCreate && !domain) return
-    if (domain) setPrefill({ domain, keyword: tracked })
-    if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
-    else setShowAddProject(true)
+    const open = (d: string | null, k: PendingKeyword | null) => {
+      if (d) setPrefill({ domain: d, keyword: k })
+      if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
+      else setShowAddProject(true)
+    }
+    if (domain || projects.length > 0) {
+      open(domain, tracked)
+      return
+    }
+    // No cookie here (an activation email opened on another device, or days
+    // later): fall back to the site / keyword saved on the account at signup.
+    // Whatever is missing is simply a field left to fill in.
+    void api
+      .get<{ domain: string | null; keyword: PendingKeyword | null }>("/api/me/signup-intent")
+      .then((r) => open(r.domain, r.keyword ?? null), () => open(null, null))
   }, [projectsLoading, usage, projects, projectLimit, router])
 
   if (loading || !user) {

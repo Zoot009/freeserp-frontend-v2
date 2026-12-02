@@ -168,3 +168,19 @@ export function clearPendingKeyword(): void {
 export function projectNameFor(domain: string): string {
   return domain.split(".")[0] || domain
 }
+
+/**
+ * Save the site / keyword they arrived with to the account (first value wins),
+ * so the activation emails can name them and the first-check form can prefill
+ * them on another device. Leaves the cookies alone: the projects page still
+ * consumes them here. Best-effort.
+ */
+export async function saveSignupIntent(post: (path: string, body: unknown) => Promise<unknown>): Promise<void> {
+  const domain = readPendingDomain()
+  if (!domain) return
+  const kw = readPendingKeyword()
+  await post("/api/me/signup-intent", {
+    domain,
+    ...(kw ? { keyword: kw.keyword, location: kw.location, device: kw.device } : {}),
+  }).catch(() => undefined)
+}

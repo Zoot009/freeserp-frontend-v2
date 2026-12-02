@@ -1,5 +1,7 @@
 "use client"
 
+import { saveSignupIntent } from "@/lib/pendingDomain"
+import { claimPendingReferral } from "@/lib/referral"
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react"
 import { api, ApiError, getAccessToken, setAccessToken, subscribeToToken } from "@/lib/api"
 import { getVisitorId } from "@/lib/utm"
@@ -146,6 +148,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const handleAuth = (res: AuthResponse) => {
     setAccessToken(res.accessToken)
     setUser(res.user)
+    // Arrived through someone's ?ref= link? Claim it now that there's an account.
+    void claimPendingReferral()
+    // The site / keyword from the marketing checker, kept on the account.
+    void saveSignupIntent((path, body) => api.post(path, body))
   }
 
   const register = useCallback(async ({ firstName, lastName, email, password }: RegisterData) => {

@@ -2178,6 +2178,14 @@
     "thanks": "Gracias, nos ayuda mucho.",
     "backHome": "Volver a FreeSerp"
   },
+  "referral": {
+    "title": "Regala {give} créditos, recibe {get}",
+    "body": "Comparte tu enlace con un colega o cliente. Cuando haga su primer pago, recibirá {give} créditos y tú {get}.",
+    "linkLabel": "Tu enlace de referido",
+    "copy": "Copiar enlace",
+    "copied": "Copiado",
+    "stats": "{rewarded} recompensados · {pending} pendientes de un primer pago · {remaining} recompensas disponibles este año"
+  },
   "unsubscribe": {
     "title": "Cancelar la suscripción a los correos de marketing",
     "loading": "Comprobando tus preferencias…",

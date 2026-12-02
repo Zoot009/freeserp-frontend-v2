@@ -42,7 +42,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [adding, setAdding] = useState(false)
 
   useEffect(() => {
-    if (!loading && !user) router.replace("/login")
+    if (!loading && !user) {
+      // Keep the destination: an email's deep link (e.g. the prefilled first
+      // check, /dashboard/projects?create=1) must survive signing in. Without the
+      // locale prefix — login navigates with the locale-aware router.
+      const here = (window.location.pathname.replace(/^\/(en|es|fr|de)(?=\/)/, "") || "/dashboard") + window.location.search
+      router.replace(`/login?next=${encodeURIComponent(here)}`)
+    }
     else if (!loading && user && !user.emailVerified) router.replace("/verify-email")
     else if (!loading && user && !user.occupationRole) router.replace("/flow")
   }, [user, loading, router])
