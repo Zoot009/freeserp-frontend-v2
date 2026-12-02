@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { APIProvider, AdvancedMarker, Map, useMap } from "@vis.gl/react-google-maps"
 import { ExternalLink, MapPin, Navigation, Send } from "lucide-react"
-import type { CategoryKey, GbpAuditResponse } from "@/lib/gbp-audit"
+import { mapsResults, type CategoryKey, type GbpAuditResponse } from "@/lib/gbp-audit"
 import type { AeoReport } from "@/lib/aeo"
 import type { GbpPost } from "@/lib/report-builder"
-import { GridPanel, ProfilePlan, ReportHero } from "@/components/gbp-audit/report"
+import { GridPanel, HeadToHead, MapsResults, ProfilePlan, ReportHero, RivalGrids, SharedReportContext } from "@/components/gbp-audit/report"
 import { SEVERITY_META, WebsiteScreenshot } from "@/components/page-audit/audit-ui"
 import { FixList, Overview } from "@/components/aeo/report"
 import { StatCard } from "@/components/dashboard/stat-card"
@@ -139,8 +139,33 @@ export function GbpPlanSection({ data }: { data: GbpAuditResponse }) {
       </Pitch>
       {/* Where the profile ranks around the business: the audit's own local grid, as in the Maps audit tool. */}
       {data.facts?.grid && data.facts.grid.points.length > 0 && <GridPanel facts={data.facts} grid={data.facts.grid} forClient className="print:break-inside-avoid" />}
+      <MapsCompetitors data={data} />
       <ProfilePlan report={report} notes={notes} />
     </div>
+  )
+}
+
+/**
+ * How the top competitors rank against the business, as in the Maps audit's Rankings: each one's
+ * grid, the three side by side, and every result. Their grids came with the audit (runs.ts), so
+ * nothing here asks Maps Tracker, and the tool's links stay out.
+ */
+function MapsCompetitors({ data }: { data: GbpAuditResponse }) {
+  const facts = data.facts
+  if (!facts || mapsResults(facts).every((r) => r.isTarget)) return null
+  const keyword = facts.grid?.keyword ?? facts.visibility?.keyword
+  return (
+    <SharedReportContext.Provider value={{ leaderboard: data.leaderboard ?? null }}>
+      <RivalGrids facts={facts} />
+      <HeadToHead facts={facts} />
+      <MapsResults facts={facts} />
+      <Pitch>
+        <p>
+          These are the businesses you compete with on Google Maps{keyword ? <> for <b>{keyword}</b></> : null}, and where each of them ranks. The work below is how we move your profile
+          above them, across your whole area.
+        </p>
+      </Pitch>
+    </SharedReportContext.Provider>
   )
 }
 

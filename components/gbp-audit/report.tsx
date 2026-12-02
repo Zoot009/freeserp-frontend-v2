@@ -745,7 +745,7 @@ function useScanKeywordId(scanId: string | null | undefined, keyword: string | u
  * points as the business's grid. Read from the grid's Maps Tracker scan, which
  * already holds every point's full result list, so nothing new is searched.
  */
-function RivalGrids({ facts }: { facts: Facts }) {
+export function RivalGrids({ facts }: { facts: Facts }) {
   const grid = facts.grid
   // On the public page the grids arrive with the report: a visitor can't ask Maps Tracker.
   const shared = useContext(SharedReportContext)
@@ -1248,6 +1248,17 @@ function CompetitorTable({ rows, business }: { rows: CompetitorRow[]; business: 
   )
 }
 
+/** Every business in the Google Maps results at the business's location, in rank order. */
+export function MapsResults({ facts }: { facts: Facts }) {
+  const vis = facts.visibility
+  const rows = mapsResults(facts)
+  return (
+    <Panel title="Google Maps results" hint={vis ? `The top ${rows.length} results for “${vis.keyword}” at the business’s location. Ads are left out.` : undefined} flush>
+      {rows.length ? <CompetitorTable rows={rows} business={facts.business} /> : <p className="p-4 text-[13px] text-muted-foreground">No results to show.</p>}
+    </Panel>
+  )
+}
+
 export function Rankings({
   facts,
   report,
@@ -1265,7 +1276,6 @@ export function Rankings({
   const vis = facts.visibility
   const b = facts.business
   const c = report.competitors
-  const rows = mapsResults(facts)
   const shared = useContext(SharedReportContext)
   const fewerReviews = c.medianReviews !== null && b.reviewCount !== null && b.reviewCount < c.medianReviews
   return (
@@ -1317,9 +1327,7 @@ export function Rankings({
       <RivalProfiles facts={facts} />
       <BuyingIntent facts={facts} />
 
-      <Panel title="Google Maps results" hint={vis ? `The top ${rows.length} results for “${vis.keyword}” at the business’s location. Ads are left out.` : undefined} flush>
-        {rows.length ? <CompetitorTable rows={rows} business={b} /> : <p className="p-4 text-[13px] text-muted-foreground">No results to show.</p>}
-      </Panel>
+      <MapsResults facts={facts} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         {!shared && (

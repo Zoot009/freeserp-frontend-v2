@@ -82,6 +82,25 @@ const pageAuditRun = (mode: "site" | "single"): RunDef => ({
   },
 })
 
+/**
+ * The competitors' grids for the audit's own grid, kept with the report like the
+ * Maps audit's shared page does: a client opening the link can't ask Maps
+ * Tracker. Read from the grid's scan, so nothing new is searched; without them
+ * the section still reads fine.
+ */
+async function leaderboardOf(facts: any) {
+  const scanId = facts?.grid?.scanId
+  if (!scanId) return null
+  try {
+    const r = await api.get<any>(`/api/maps-tracker/scans/${scanId}`)
+    const keywords: any[] = (r.scan ?? r).keywords ?? []
+    const k = keywords.find((x) => x.normalizedKeyword === facts.grid.keyword) ?? keywords[0]
+    return k ? await api.get<any>(`/api/maps-tracker/scans/${scanId}/keywords/${k.id}/competitors`) : null
+  } catch {
+    return null
+  }
+}
+
 export const RUNS: Record<RunKey, RunDef> = {
   gbp: {
     async start(inp, _deps, fresh) {
@@ -93,7 +112,7 @@ export const RUNS: Record<RunKey, RunDef> = {
       const s = d.audit.status
       if (s === "QUEUED" || s === "RUNNING") return running
       if (s === "FAILED" || !d.facts) return failed(d.audit.error ?? "The Google Maps audit failed.")
-      return { state: "done", data: d }
+      return { state: "done", data: { ...d, leaderboard: await leaderboardOf(d.facts) } }
     },
   },
   site: pageAuditRun("site"),
