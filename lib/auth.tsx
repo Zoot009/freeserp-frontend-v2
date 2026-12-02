@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react"
 import { api, ApiError, getAccessToken, setAccessToken, subscribeToToken } from "@/lib/api"
 import { getVisitorId } from "@/lib/utm"
+import { getTurnstileToken, turnstileHeaders } from "@/lib/turnstile"
 
 interface User {
   id: string
@@ -151,7 +152,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await api.post<AuthResponse>(
       "/api/auth/register",
       { email, password, name: `${firstName} ${lastName}`.trim() || undefined, visitorId: getVisitorId() },
-      { skipAuth: true },
+      // Account creation is CAPTCHA-gated server-side (SIGNUP_CAPTCHA_ENABLED).
+      { skipAuth: true, headers: turnstileHeaders(await getTurnstileToken()) },
     )
     handleAuth(res)
   }, [])
@@ -190,7 +192,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Passwordless email sign-in — step 1: request a one-time code. Always resolves
   // (the backend answers ok regardless) so no signal leaks about which emails exist.
   const requestLoginOtp = useCallback(async (email: string) => {
-    await api.post("/api/auth/otp/request", { email, visitorId: getVisitorId() }, { skipAuth: true })
+    await api.post(
+      "/api/auth/otp/request",
+      { email, visitorId: getVisitorId() },
+      { skipAuth: true, headers: turnstileHeaders(await getTurnstileToken()) },
+    )
   }, [])
 
   // Step 2: confirm the code and establish the session.
