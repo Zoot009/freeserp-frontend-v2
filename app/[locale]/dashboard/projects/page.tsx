@@ -363,7 +363,14 @@ export default function ProjectsPage() {
   const [projectsLoading, setProjectsLoading] = useState(true)
   const [showAddProject, setShowAddProject] = useState(false)
   // What the marketing checker handed over, to fill the create form in.
-  const [prefill, setPrefill] = useState<{ domain: string; keyword: PendingKeyword | null } | null>(null)
+  const [prefill, setPrefill] = useState<{
+    domain: string | null
+    keyword: PendingKeyword | null
+    /** No completed ranking check yet: the simple website + one keyword form. */
+    firstCheck?: boolean
+    /** That first check goes on this existing project instead of a new one. */
+    projectId?: string
+  } | null>(null)
   const [showUpgrade, setShowUpgrade] = useState(false)
   const [usage, setUsage] = useState<UsageInfo | null>(null)
   // The plan's real cap. Falls back to the free default only until /api/usage
@@ -501,21 +508,31 @@ export default function ProjectsPage() {
     }
 
     if (!wantsCreate && !domain) return
-    const open = (d: string | null, k: PendingKeyword | null) => {
-      if (d) setPrefill({ domain: d, keyword: k })
-      if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
-      else setShowAddProject(true)
-    }
-    if (domain || projects.length > 0) {
-      open(domain, tracked)
-      return
-    }
-    // No cookie here (an activation email opened on another device, or days
-    // later): fall back to the site / keyword saved on the account at signup.
-    // Whatever is missing is simply a field left to fill in.
+    // The account's saved site / keyword (for an email opened on another device,
+    // or days later, where there is no cookie) and whether it has completed a
+    // check yet. Whatever is missing is simply a field left to fill in.
     void api
-      .get<{ domain: string | null; keyword: PendingKeyword | null }>("/api/me/signup-intent")
-      .then((r) => open(r.domain, r.keyword ?? null), () => open(null, null))
+      .get<{ domain: string | null; keyword: PendingKeyword | null; firstCheckDone?: boolean }>("/api/me/signup-intent")
+      .then((r) => r, () => null)
+      .then((r) => {
+        const firstCheck = r?.firstCheckDone === false
+        // No completed check but a project already: run the first check on it
+        // rather than asking for another project (or a plan to fit one).
+        const own = firstCheck ? projects[0] : undefined
+        if (own) {
+          setPrefill({ domain: own.domain ?? null, keyword: tracked ?? r?.keyword ?? null, firstCheck, projectId: own.id })
+          setShowAddProject(true)
+          return
+        }
+        const fromAccount = !domain && projects.length === 0
+        setPrefill({
+          domain: domain ?? (fromAccount ? r?.domain ?? null : null),
+          keyword: tracked ?? (fromAccount ? r?.keyword ?? null : null),
+          firstCheck,
+        })
+        if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
+        else setShowAddProject(true)
+      })
   }, [projectsLoading, usage, projects, projectLimit, router])
 
   if (loading || !user) {
@@ -551,9 +568,11 @@ export default function ProjectsPage() {
 
       {showAddProject && (
         <CreateProjectModal<ProjectSummary>
-          initialDomain={prefill?.domain}
+          initialDomain={prefill?.domain ?? undefined}
           initialKeyword={prefill?.keyword}
-          onClose={() => setShowAddProject(false)}
+          firstCheck={prefill?.firstCheck}
+          existingProjectId={prefill?.projectId}
+          onClose={() => { setShowAddProject(false); setPrefill(null) }}
           // The cap check above runs on a usage snapshot that can be stale (a
           // second tab, or a plan change). When the server refuses anyway, close
           // the form — its 402 already fired `billing:quota`, so the global

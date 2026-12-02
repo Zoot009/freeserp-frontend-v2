@@ -96,6 +96,18 @@ function OptionCard({ active, control, label, onClick }: { active: boolean; cont
   )
 }
 
+/**
+ * Where an existing account was headed when the dashboard sent it here for its
+ * missing role (an email's deep link, a bookmark). Internal paths only, like
+ * login's ?next, so it can't become an open redirect.
+ */
+function readNext(): string | null {
+  if (typeof window === "undefined") return null
+  const next = new URLSearchParams(window.location.search).get("next")
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null
+  return next
+}
+
 export default function FlowPage() {
   const router = useRouter()
   const { user, loading, refreshUser } = useAuth()
@@ -114,7 +126,7 @@ export default function FlowPage() {
     if (loading || ready) return
     if (!user) { router.replace("/login"); return }
     if (!user.emailVerified) { router.replace("/verify-email"); return }
-    if (user.occupationRole) { router.replace("/dashboard"); return }
+    if (user.occupationRole) { router.replace(readNext() ?? "/dashboard"); return }
     setReady(true)
   }, [user, loading, ready, router])
 
@@ -142,6 +154,12 @@ export default function FlowPage() {
       await api.put("/api/me/occupation", { role, ...(needsOther ? { otherText: otherText.trim() } : {}) })
       track("flow_role", { role })
       await refreshUser()
+      // An existing account sent here on its way somewhere (an email's link):
+      // the role was the only thing missing, so go there now. The experience,
+      // focus and plan steps are for new sign-ups; a free user never lands on
+      // checkout without choosing a plan.
+      const next = readNext()
+      if (next) { track("flow_skip_to_next", { next: next.split("?")[0] }); router.replace(next); return }
       setStep(2)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Couldn't save that — please try again.")

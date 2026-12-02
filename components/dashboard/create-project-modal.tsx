@@ -48,6 +48,8 @@ export function CreateProjectModal<T>({
   onPlanLimit,
   initialDomain,
   initialKeyword,
+  firstCheck = false,
+  existingProjectId,
 }: {
   onClose: () => void
   /** `trackedKeyword`: the form also started tracking `initialKeyword`. */
@@ -68,6 +70,13 @@ export function CreateProjectModal<T>({
    * can no longer submit.
    */
   onPlanLimit?: (code: string) => void
+  /**
+   * The account has no completed ranking check yet: the form is just the
+   * website, one keyword and "Start ranking check" — no keyword-finding choice.
+   */
+  firstCheck?: boolean
+  /** First check on a project that already exists: add the keyword there, create nothing. */
+  existingProjectId?: string
 }) {
   // Reuses the strings the Rank Tracker's modal already had in all four
   // locales — no new keys, so this ships translated rather than English-only.
@@ -88,7 +97,7 @@ export function CreateProjectModal<T>({
   // always starts with its own keywords.
   const { user } = useAuth()
   const aiLocked = usePaidAccess(user?.id).paid === false
-  const wantsAi = autoKeywords && !aiLocked
+  const wantsAi = autoKeywords && !aiLocked && !firstCheck
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const router = useRouter()
@@ -129,9 +138,20 @@ export function CreateProjectModal<T>({
       inputRef.current?.focus()
       return
     }
+    if (firstCheck && !keyword.trim()) {
+      setError(t("keywordRequiredError"))
+      return
+    }
     setError("")
     setLoading(true)
     try {
+      // The first check on a project they already have: track the keyword there.
+      if (existingProjectId) {
+        await api.post(`/api/projects/${existingProjectId}/keywords`, { keywords: [keyword.trim()] })
+        router.push(`/dashboard/project/${existingProjectId}/keywords`)
+        onClose()
+        return
+      }
       // New projects start with NO auto-check schedule — the owner sets a
       // cadence afterward on the project page (paid-only).
       const created = await api.post<T>("/api/projects", { name, domain, autoKeywords: wantsAi })
@@ -176,10 +196,10 @@ export function CreateProjectModal<T>({
       // still leaves the project, so the user adds the keyword by hand.
       const kw = keyword.trim()
       const trackedKeyword =
-        !!id && !!initialKeyword && !!kw &&
+        !!id && (!!initialKeyword || firstCheck) && !!kw &&
         (await api
           .post(`/api/projects/${id}/keywords`, {
-            keywords: [{ keyword: kw, location: initialKeyword.location, device: initialKeyword.device }],
+            keywords: [initialKeyword ? { keyword: kw, location: initialKeyword.location, device: initialKeyword.device } : kw],
           })
           .then(() => true, () => false))
       onCreated(created, { trackedKeyword })
@@ -213,12 +233,12 @@ export function CreateProjectModal<T>({
                 {t("addModalEyebrow")}
               </div>
               <div className="b" style={{ fontSize: 18, marginTop: 4 }}>
-                {t("addModalTitle")}
+                {firstCheck ? t("firstCheckTitle") : t("addModalTitle")}
               </div>
               {/* States what a "project" actually is before asking for a domain —
                   the label alone didn't say this tracks Google rankings over time. */}
               <div className="tiny muted" style={{ marginTop: 4, maxWidth: 360 }}>
-                {t("addModalSubtitle")}
+                {firstCheck ? t("firstCheckSubtitle") : t("addModalSubtitle")}
               </div>
             </div>
             <button type="button" onClick={onClose} className="icon-btn" aria-label={t("close")}>
@@ -237,6 +257,7 @@ export function CreateProjectModal<T>({
                   autoComplete="url"
                   placeholder={t("domainPlaceholder")}
                   value={raw}
+                  readOnly={!!existingProjectId}
                   onChange={(e) => setRaw(e.target.value)}
                 />
                 {/* The derived name, shown rather than asked for: it confirms
@@ -252,28 +273,32 @@ export function CreateProjectModal<T>({
                   <span className="tiny muted">{t("domainHint")}</span>
                 )}
               </div>
-              {initialKeyword && (
+              {(initialKeyword || firstCheck) && (
                 <div className="field">
                   <label htmlFor="cp-keyword">{t("firstKeywordLabel")}</label>
                   <input
                     id="cp-keyword"
                     className="input lg"
                     type="text"
+                    placeholder={t("firstCheckKeywordPlaceholder")}
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
                   />
-                  <span className="tiny muted">
-                    {t("firstKeywordHint", {
-                      country: initialKeyword.location.toUpperCase(),
-                      device: initialKeyword.device,
-                    })}
-                  </span>
+                  {initialKeyword && (
+                    <span className="tiny muted">
+                      {t("firstKeywordHint", {
+                        country: initialKeyword.location.toUpperCase(),
+                        device: initialKeyword.device,
+                      })}
+                    </span>
+                  )}
                 </div>
               )}
               {/* Two plain options rather than a checkbox: "find them for me"
                   and "I'll add my own" are different starting points, and a
                   ticked box hides the second one behind the absence of the
                   first. */}
+              {!firstCheck && (
               <div className="field">
                 <label>{t("startLabel")}</label>
                 <div style={{ display: "grid", gap: 8 }}>
@@ -338,6 +363,7 @@ export function CreateProjectModal<T>({
                   })}
                 </div>
               </div>
+              )}
               {error && (
                 <div
                   className="card tight"
@@ -355,7 +381,7 @@ export function CreateProjectModal<T>({
                 {t("cancel")}
               </button>
               <button type="submit" className="btn primary" disabled={loading}>
-                {loading ? t("creating") : t("createProject")}
+                {loading ? t("creating") : firstCheck ? t("startRankingCheck") : t("createProject")}
               </button>
             </div>
           </form>

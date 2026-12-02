@@ -650,6 +650,11 @@
   "dashProjects": {
     "firstKeywordLabel": "Te volgen zoekwoord",
     "firstKeywordHint": "Gevolgd op Google in {country} · {device}. Je kunt het aanpassen.",
+    "firstCheckTitle": "Start je eerste rankingcheck",
+    "firstCheckSubtitle": "Je website en één zoekwoord. We kijken waar je in Google staat.",
+    "firstCheckKeywordPlaceholder": "bijv. loodgieter amsterdam",
+    "startRankingCheck": "Rankingcheck starten",
+    "keywordRequiredError": "Vul één zoekwoord in om te checken.",
     "startLabel": "Hoe wil je beginnen met het volgen van zoekwoorden?",
     "autoTitle": "Zoek ze voor mij",
     "autoDesc": "We scannen je startpagina met AI en stellen zoekwoorden voor waarop hij al zou moeten ranken — jij kiest welke je volgt.",
