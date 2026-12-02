@@ -2167,6 +2167,17 @@
       ]
     }
   },
+  "cancelFeedback": {
+    "title": "Pourquoi avez-vous résilié ?",
+    "body": "Votre résiliation est déjà prise en compte — cela nous aide seulement à savoir quoi améliorer. Choisissez la réponse la plus proche.",
+    "loading": "Chargement…",
+    "invalid": "Ce lien n'est plus valide.",
+    "error": "Une erreur est survenue. Réessayez dans un instant.",
+    "send": "Envoyer",
+    "sending": "Envoi…",
+    "thanks": "Merci, cela nous aide beaucoup.",
+    "backHome": "Retour à FreeSerp"
+  },
   "unsubscribe": {
     "title": "Se désabonner des e-mails marketing",
     "loading": "Vérification de vos préférences…",

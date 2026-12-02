@@ -2167,6 +2167,17 @@
       ]
     }
   },
+  "cancelFeedback": {
+    "title": "¿Por qué cancelaste?",
+    "body": "Tu cancelación ya se ha procesado; esto solo nos ayuda a saber qué mejorar. Elige la respuesta más cercana.",
+    "loading": "Cargando…",
+    "invalid": "Este enlace ya no es válido.",
+    "error": "Algo salió mal. Inténtalo de nuevo en un momento.",
+    "send": "Enviar",
+    "sending": "Enviando…",
+    "thanks": "Gracias, nos ayuda mucho.",
+    "backHome": "Volver a FreeSerp"
+  },
   "unsubscribe": {
     "title": "Cancelar la suscripción a los correos de marketing",
     "loading": "Comprobando tus preferencias…",

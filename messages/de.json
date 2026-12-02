@@ -2167,6 +2167,17 @@
       ]
     }
   },
+  "cancelFeedback": {
+    "title": "Warum hast du gekündigt?",
+    "body": "Deine Kündigung ist bereits erledigt – das hilft uns nur zu wissen, was wir verbessern sollten. Wähle die passendste Antwort.",
+    "loading": "Wird geladen…",
+    "invalid": "Dieser Link ist nicht mehr gültig.",
+    "error": "Etwas ist schiefgelaufen. Bitte versuche es gleich noch einmal.",
+    "send": "Senden",
+    "sending": "Wird gesendet…",
+    "thanks": "Danke – das hilft uns sehr.",
+    "backHome": "Zurück zu FreeSerp"
+  },
   "unsubscribe": {
     "title": "Marketing-E-Mails abbestellen",
     "loading": "Einstellungen werden geprüft…",
