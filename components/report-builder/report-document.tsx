@@ -7,6 +7,7 @@ import { def, type Deliverable, type GbpPost, type Inputs, type RunKey } from "@
 import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
 import { DownloadAll, type PostActions } from "@/components/report-builder/post-card"
+import { CitationsBlock } from "@/components/report-builder/citations"
 import {
   AdsSection,
   AiPromptsSection,
@@ -103,6 +104,7 @@ export function ReportDocument({
   postActions,
   onRetry,
   shared = false,
+  citations,
 }: {
   id: string
   createdAt: string
@@ -121,6 +123,8 @@ export function ReportDocument({
   onRetry?: (d: Deliverable) => void
   /** Opened from a shared link, by someone with no account. */
   shared?: boolean
+  /** On a shared link: the directory pages the business was published on. The team's view reads them itself. */
+  citations?: string[] | null
 }) {
   // The PDF's file name: the business and the report, not the app's page title.
   useEffect(() => {
@@ -183,7 +187,7 @@ export function ReportDocument({
             <GbpPlanSection data={data} />
             <div>
               <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
-              <CitationsSection data={data} />
+              {shared ? <CitationsSection data={data} created={citations} /> : <CitationsBlock reportId={id} data={data} />}
             </div>
           </div>
         )

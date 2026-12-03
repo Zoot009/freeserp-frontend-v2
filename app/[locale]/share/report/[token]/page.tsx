@@ -21,6 +21,8 @@ type Shared = {
   posts: GbpPost[]
   /** Runs that failed: their sections are left out. Absent from servers before live sharing. */
   failed?: RunKey[]
+  /** The directory pages the business was published on, once it was. */
+  citations?: string[] | null
 }
 
 export default function SharedReportPage() {
@@ -116,6 +118,7 @@ export default function SharedReportPage() {
           runOf={(d) => (data[def(d).run] !== undefined ? { state: "done", data: data[def(d).run] } : { state: "running" })}
           posts={posts}
           shared
+          citations={shared.citations}
         />
       </div>
     </main>

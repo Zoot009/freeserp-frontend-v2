@@ -1680,15 +1680,22 @@ export function ActionPlan({
 
 const citationCard = "rounded-[10px] border border-border bg-card shadow-sm print:shadow-none"
 
-/** The 3 free citations: the directories to list the business on first, with the exact details to enter. Shown in the client report and the Maps audit. */
-export function CitationsSection({ data }: { data: GbpAuditResponse }) {
+/**
+ * The 3 free citations: the directories to list the business on first, with the exact details to enter. Shown in the client report and the Maps audit.
+ * `created`: the pages the business was published on from the report builder, shown in their place.
+ */
+export function CitationsSection({ data, created }: { data: GbpAuditResponse; created?: string[] | null }) {
   const facts = data.facts!
   const b = facts.business
   const rows = data.report?.directories ?? []
   // Missing directories, the ones competitors use first; else straight from the business's own check.
   const fromRows = rows.filter((r) => r.you === "missing").map((r) => ({ name: r.name, url: r.url, addUrl: r.addUrl, rivals: r.competitors.length }))
   const fromOwn = (facts.citations?.sites ?? []).filter((s) => s.status === "missing").map((s) => ({ name: s.name, url: s.url, addUrl: s.addUrl, rivals: 0 }))
-  const picks = (fromRows.length ? fromRows : fromOwn).slice(0, 3)
+  const made = created?.map((url) => {
+    const row = rows.find((r) => hostOf(r.url) === hostOf(url))
+    return { name: row?.name ?? hostOf(url)!, url, addUrl: url, rivals: row?.competitors.length ?? 0 }
+  })
+  const picks = made?.length ? made : (fromRows.length ? fromRows : fromOwn).slice(0, 3)
   const listed = (facts.citations?.sites ?? []).filter((s) => s.status === "listed").length
   const nap: [string, ReactNode][] = [
     ["Business name", b.name],
@@ -1733,6 +1740,11 @@ export function CitationsSection({ data }: { data: GbpAuditResponse }) {
             <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-[14px] font-semibold hover:underline">
               {p.name}
             </a>
+            {made?.length ? (
+              <a href={p.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 break-all text-xs text-brand hover:underline">
+                {p.url}
+              </a>
+            ) : null}
             {p.rivals > 0 && <div className="mt-0.5 text-xs text-muted-foreground">{p.rivals} of your top competitors are listed here</div>}
             <dl className="mt-3 space-y-1.5 text-[13px]">
               {nap.map(([k, v]) => (
@@ -1748,7 +1760,7 @@ export function CitationsSection({ data }: { data: GbpAuditResponse }) {
               rel="noopener noreferrer"
               className="mt-auto inline-flex items-center gap-1 pt-3 text-[13px] font-medium text-brand hover:underline print:hidden"
             >
-              Submission page <ExternalLink className="h-3 w-3" aria-hidden />
+              {made?.length ? "View the listing" : "Submission page"} <ExternalLink className="h-3 w-3" aria-hidden />
             </a>
           </div>
         ))}
