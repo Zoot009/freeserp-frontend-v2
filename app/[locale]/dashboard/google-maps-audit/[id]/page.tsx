@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
-import { ArrowLeft, ExternalLink, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
+import { ArrowLeft, ExternalLink, FileJson, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
+import { downloadJSON } from "@/lib/csv"
 import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
+import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
 import { Button } from "@/components/ui/button"
 import {
   Alarm,
@@ -32,6 +34,30 @@ import { MAPS_AUDIT_CREATE_HREF } from "@/lib/demo/maps-audit"
 const MAX_POLL_FAILURES = 5
 const POLL_MS = 3000
 
+/**
+ * Everything behind the report, as one JSON file: the audit, every fact read from Google (profile, reviews,
+ * posts, competitors' profiles, website, citations, searches), the scored report, and the rank grid's Maps
+ * Tracker scan with the competitors' rankings at each point, which the report reads separately.
+ */
+async function exportAudit(data: GbpAuditResponse) {
+  const grid = data.facts?.grid
+  let scan: Scan | null = null
+  let competitors: CompetitorLeaderboard | null = null
+  if (grid?.scanId) {
+    // Best effort, like the report: the file is still worth having without them.
+    scan = (await api.get<{ scan: Scan }>(`/api/maps-tracker/scans/${grid.scanId}`).catch(() => null))?.scan ?? null
+    const keyword = scan?.keywords.find((k) => k.normalizedKeyword === grid.keyword) ?? scan?.keywords[0]
+    if (keyword) competitors = await api.get<CompetitorLeaderboard>(`/api/maps-tracker/scans/${grid.scanId}/keywords/${keyword.id}/competitors`).catch(() => null)
+  }
+  const name = (data.facts?.business.name ?? data.audit.name ?? "business").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  downloadJSON(`google-maps-audit-${name || "business"}-${data.audit.createdAt.slice(0, 10)}.json`, {
+    exportedAt: new Date().toISOString(),
+    reportUrl: window.location.href.split("#")[0],
+    ...data,
+    rankGrid: { scan, competitors },
+  })
+}
+
 export default function GoogleMapsAuditReportPage() {
   const router = useRouter()
   const { id } = useParams<{ id: string }>()
@@ -45,6 +71,7 @@ export default function GoogleMapsAuditReportPage() {
   const [starting, setStarting] = useState<"rerun" | "keyword" | null>(null)
   const [tab, setTab] = useState<TabKey>("overview")
   const [shareOpen, setShareOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
   // Print / PDF lays out the whole report, not just the open tab.
   const { printAll, print } = usePrintAll()
   // One poll chain at a time: leaving the page or switching audit bumps the generation, so an in-flight poll drops its
@@ -183,6 +210,20 @@ export default function GoogleMapsAuditReportPage() {
             {report && (
               <button type="button" className={heroButton} onClick={print} disabled={printAll}>
                 <Printer className="h-3.5 w-3.5" /> {printAll ? "Preparing…" : "Print / PDF"}
+              </button>
+            )}
+            {report && (
+              <button
+                type="button"
+                className={heroButton}
+                disabled={exporting}
+                title="Download every piece of data behind this report as a JSON file"
+                onClick={() => {
+                  setExporting(true)
+                  exportAudit(data).finally(() => setExporting(false))
+                }}
+              >
+                <FileJson className="h-3.5 w-3.5" /> {exporting ? "Preparing…" : "Export JSON"}
               </button>
             )}
             <button

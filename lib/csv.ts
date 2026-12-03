@@ -6,7 +6,15 @@ export function downloadCSV(filename: string, rows: (string | number | null | un
     .join("\n")
   // The BOM tells Excel the file is UTF-8. Without it Excel reads the system
   // code page, and "café" opens as "cafÃ©". Sheets and Numbers skip it.
-  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" })
+  save(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }), filename)
+}
+
+/** Client-side JSON download, indented so it reads in an editor. */
+export function downloadJSON(filename: string, data: unknown) {
+  save(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), filename)
+}
+
+function save(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
