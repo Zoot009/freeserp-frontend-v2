@@ -319,7 +319,10 @@ function PricingPageInner() {
         </div>
       </div>
 
-      <div style={{ maxWidth: 1040, margin: "0 auto", padding: "36px 24px 72px" }}>
+      {/* 1240, not the hero's 1040: the annual view puts five plan cards in a
+          row, and at 1040 each was ~180px — prices and the Agency size picker
+          wrapped into a squeeze. The FAQ keeps its own 720 cap. */}
+      <div style={{ maxWidth: 1240, margin: "0 auto", padding: "36px 24px 72px" }}>
         {/* Pricing cards */}
         {/* The current model. Rendered from the credit rate card, so the prices
             here are the rows that will actually be charged. */}

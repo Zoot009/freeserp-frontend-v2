@@ -558,10 +558,18 @@ export function CreditPricing({
 
       {/* Free in the same row as the paid tiers, so the range reads as one scale. */}
       {/* Lite is annual-only, so the monthly view has one card fewer. */}
+      {/* Columns follow the width this grid actually has (container query), not
+          the window's: the same cards sit on the full-width pricing page and in
+          the dashboard's Billing page beside the sidebar, and a viewport
+          breakpoint put five ~180px cards in a row in both. A card needs about
+          210px, so: 2 from 448px, annual 3 (3+2) from 672px and 5 from 1152px,
+          monthly 4 from 896px. No 4-across for the five annual cards (4+1). */}
+      <div className="@container">
       <div
         className={cn(
-          "grid items-stretch gap-5 sm:grid-cols-2 lg:pt-3",
-          interval === "year" ? "lg:grid-cols-3 xl:grid-cols-5" : "xl:grid-cols-4",
+          // pt-3: room for the "Most popular" badge above Pro, whatever row it lands in.
+          "grid items-stretch gap-5 pt-3 @md:grid-cols-2",
+          interval === "year" ? "@2xl:grid-cols-3 @6xl:grid-cols-5" : "@4xl:grid-cols-4",
         )}
       >
         <FreeCard freeMonthly={rates.freeMonthly} current={credits?.planSlug === "free"} endsAt={credits?.freeEndsAt} />
@@ -580,6 +588,7 @@ export function CreditPricing({
             onChoose={(p) => void go(p.key, { planSlug: p.key.replace(/^plan:/, "") })}
           />
         ))}
+      </div>
       </div>
 
       {subscribed && <p className="text-[13px] text-muted-foreground">{t("subscribedNote")}</p>}
