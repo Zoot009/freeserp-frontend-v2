@@ -5,6 +5,7 @@ import { Loader2, Send } from "lucide-react"
 import { api, errorReason } from "@/lib/api"
 import type { Business, GbpAuditResponse } from "@/lib/gbp-audit"
 import { CitationsSection } from "@/components/gbp-audit/report"
+import { CopyButton } from "@/components/gmb/business-form"
 
 // The team's side of the report's citations: the business published on 3 of our
 // local directories, filled in from its Google listing (the one the Maps audit
@@ -83,6 +84,11 @@ export function CitationsBlock({ reportId, data }: { reportId: string; data: Gbp
   return (
     <div className="space-y-4">
       {cit !== undefined && !links && <CitationOrder business={data.facts!.business} state={cit} path={path} onOrdered={setCit} />}
+      {links && (
+        <div className="flex justify-end print:hidden">
+          <CopyButton text={links.join("\n")} label={`Copy all ${links.length} links`} />
+        </div>
+      )}
       <CitationsSection data={data} created={links} />
     </div>
   )
