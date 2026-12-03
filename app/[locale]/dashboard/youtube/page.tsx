@@ -235,7 +235,7 @@ function AddYoutubeProjectModal({
             <button type="button" className="btn" onClick={onClose}>
               {t("cancel")}
             </button>
-            <button type="submit" className="btn primary" disabled={loading || !name.trim() || !target.trim()}>
+            <button type="submit" className="btn primary" disabled={loading}>
               {loading ? "Creating…" : "Create project"}
             </button>
           </div>

@@ -3,9 +3,13 @@
 import { useTranslations } from "next-intl"
 import { Link } from "@/i18n/navigation"
 import { XCircle } from "lucide-react"
+import { useEffect } from "react"
+import { trackOnce } from "@/lib/analytics"
 
 export default function BillingCancelPage() {
   const t = useTranslations("billingResult")
+  // Funnel: came back from Stripe without paying.
+  useEffect(() => trackOnce("checkout_cancelled"), [])
 
   return (
     <main

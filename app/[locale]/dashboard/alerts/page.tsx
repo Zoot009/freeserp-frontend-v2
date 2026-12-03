@@ -1,5 +1,6 @@
 "use client"
 
+import { toast } from "sonner"
 import { useCallback, useEffect, useState } from "react"
 import { useTranslations } from "next-intl"
 import { useRouter } from "@/i18n/navigation"
@@ -113,7 +114,7 @@ export default function AlertsPage() {
       await api.post("/api/notifications/read-all")
       setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })))
     } catch {
-      /* ignore */
+      toast.error("Couldn't mark them as read — please try again.")
     } finally {
       setMarking(false)
     }

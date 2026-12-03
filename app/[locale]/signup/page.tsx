@@ -1,17 +1,21 @@
 "use client"
 
-import { useEffect, useRef, useState, Suspense } from "react"
+import { useCallback, useEffect, useRef, useState, Suspense } from "react"
 import { useSearchParams } from "next/navigation"
-import { useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import { Link, useRouter } from "@/i18n/navigation"
 import { LanguageSwitcher } from "@/components/language-switcher"
 import { useAuth } from "@/lib/auth"
+import { useSignedOutOnly } from "@/hooks/use-signed-out-only"
+import { AuthPageLoader } from "@/components/auth-page-loader"
 import { useGoogleLogin } from "@react-oauth/google"
 import { facebookLogin, isFacebookConfigured } from "@/lib/facebook"
 import { isGithubConfigured, startGithubLogin } from "@/lib/github"
 import gsap from "gsap"
 import Image from "next/image"
-import { persistPendingDomain, persistPendingKeyword } from "@/lib/pendingDomain"
+import { capturePendingFromUrl } from "@/lib/pendingDomain"
+import { isSupportedLocale, rememberLocale } from "@/lib/locale"
+import { track, trackOnce } from "@/lib/analytics"
 
 export default function SignupPage() {
   return (
@@ -41,11 +45,20 @@ function SignupFallback() {
 
 function SignupForm() {
   const t = useTranslations("signup")
+  const locale = useLocale()
+  // Signing up in a language is a choice of it: keep it for the emailed
+  // verification link and every visit after (lib/locale.ts).
+  const keepLanguage = (method: string) => {
+    if (isSupportedLocale(locale)) rememberLocale(locale)
+    // Funnel: the account exists now (the server also records signed_up).
+    track("signup_completed", { method })
+  }
+  // Funnel: first touch of the form or an OAuth button, once per session.
+  const startedSignup = () => trackOnce("signup_started")
   const searchParams = useSearchParams()
   const keyword = searchParams.get("keyword") || ""
-  const pendingDomain = searchParams.get("domain") || ""
   const router = useRouter()
-  const { user, loading: authLoading, register, loginWithGoogle, loginWithFacebook } = useAuth()
+  const { register, loginWithGoogle, loginWithFacebook } = useAuth()
   const facebookEnabled = isFacebookConfigured()
   const githubEnabled = isGithubConfigured()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -62,38 +75,24 @@ function SignupForm() {
   const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    if (!authLoading && user) {
-      // ?new=1: the marketing checker's Google One Tap just created this account
-      // there, so it is the same first sign-up the Google button below handles.
-      if (searchParams.get("new") === "1") {
-        try { sessionStorage.setItem("fs_just_signed_up", "1") } catch {}
-        router.replace("/flow")
-        return
-      }
-      router.push("/dashboard")
-    }
-  }, [user, authLoading, router, searchParams])
+  // Already signed in (a marketing CTA, a bookmark): never show the form — wait
+  // for the session check, then go on once. ?new=1: the marketing checker's
+  // Google One Tap just created this account there, so it is the same first
+  // sign-up the Google button below handles.
+  const oneTapSignup = searchParams.get("new") === "1"
+  const markOneTap = useCallback(() => {
+    if (oneTapSignup) try { sessionStorage.setItem("fs_just_signed_up", "1") } catch {}
+  }, [oneTapSignup])
+  const { showForm } = useSignedOutOnly(oneTapSignup ? "/flow" : "/dashboard", markOneTap)
 
-  // Arriving from the marketing landing page's dashboard preview. The domain
-  // normally travels in a `.freeserp.com` cookie; this re-writes it on the app's
-  // own origin so the handoff still works if that cookie didn't survive (Safari
-  // ITP, a preview deployment on an unrelated host, cookies cleared between
-  // visits). Must happen HERE — the redirect above drops the query string, so
-  // /dashboard/projects never sees it otherwise.
-  useEffect(() => {
-    if (!pendingDomain) return
-    persistPendingDomain(pendingDomain)
-    // "Track this keyword free": the checked keyword rides along so the first
-    // project starts tracking it (see the projects page).
-    if (keyword) {
-      persistPendingKeyword({
-        keyword,
-        location: searchParams.get("country") || "",
-        device: searchParams.get("device") === "mobile" ? "mobile" : "desktop",
-      })
-    }
-  }, [pendingDomain, keyword, searchParams])
+  // Arriving from a marketing tool with its site / keywords in the URL. They
+  // normally also travel in a `.freeserp.com` cookie; this re-writes them on the
+  // app's own origin so the handoff still works if that cookie didn't survive
+  // (Safari ITP, a preview deployment on an unrelated host, cookies cleared
+  // between visits) — and for links that carry a keyword with no domain. Must
+  // happen HERE — the redirect above drops the query string, so the projects
+  // page never sees it otherwise.
+  useEffect(() => { capturePendingFromUrl(searchParams) }, [searchParams])
 
   const googleLogin = useGoogleLogin({
     scope: "openid email profile",
@@ -108,6 +107,7 @@ function SignupForm() {
         // for genuinely new accounts.
         const { isNewUser } = await loginWithGoogle(access_token)
         if (isNewUser) {
+          keepLanguage("google")
           try { sessionStorage.setItem("fs_just_signed_up", "1") } catch {}
           // New account → straight to the one-time role page, never the dashboard.
           router.replace("/flow")
@@ -131,6 +131,7 @@ function SignupForm() {
       // signup when it actually creates a new account (the backend tells us).
       const { isNewUser } = await loginWithFacebook(await facebookLogin())
       if (isNewUser) {
+        keepLanguage("facebook")
         try { sessionStorage.setItem("fs_just_signed_up", "1") } catch {}
         router.replace("/flow")
         return
@@ -189,14 +190,23 @@ function SignupForm() {
       }
     })
     return () => ctx.revert()
-  }, [])
+  }, [showForm])
 
+  const agreeRef = useRef<HTMLButtonElement>(null)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // The button used to stay greyed out until the terms box was ticked, with
+    // nothing saying so — people clicked it and nothing happened.
+    if (!agreed) {
+      setError(t("agreeRequired"))
+      agreeRef.current?.focus()
+      return
+    }
     setError("")
     setLoading(true)
     try {
       await register({ firstName, lastName, email, password })
+      keepLanguage("email")
       router.push("/verify-email")
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("errorGeneric"))
@@ -204,6 +214,8 @@ function SignupForm() {
       setLoading(false)
     }
   }
+
+  if (!showForm) return <AuthPageLoader />
 
   return (
     <main className="min-h-screen bg-white text-slate-900 grid lg:grid-cols-2">
@@ -290,7 +302,7 @@ function SignupForm() {
           </div>
         </div>
 
-        <div ref={containerRef} className="flex-1 flex items-center justify-center mt-10 lg:mt-0">
+        <div ref={containerRef} onFocusCapture={startedSignup} onPointerDownCapture={startedSignup} className="flex-1 flex items-center justify-center mt-10 lg:mt-0">
           <div className="w-full max-w-md">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 uppercase tracking-wider">
               <span className="text-blue-500">★</span> {t("badge")}
@@ -480,8 +492,9 @@ function SignupForm() {
               {/* Terms */}
               <div className="field-row flex items-start gap-3">
                 <button
+                  ref={agreeRef}
                   type="button"
-                  onClick={() => setAgreed((v) => !v)}
+                  onClick={() => { setAgreed((v) => !v); setError("") }}
                   className={`mt-0.5 h-4 w-4 shrink-0 rounded border transition-colors flex items-center justify-center ${
                     agreed ? "bg-blue-600 border-blue-600" : "border-slate-300 bg-white hover:border-slate-400"
                   }`}
@@ -496,8 +509,9 @@ function SignupForm() {
                 </button>
                 <p className="text-sm text-slate-600 leading-relaxed">
                   {t.rich("agree", {
-                    terms: (chunks) => <Link href="#" className="text-blue-600 font-medium hover:text-blue-700">{chunks}</Link>,
-                    privacy: (chunks) => <Link href="#" className="text-blue-600 font-medium hover:text-blue-700">{chunks}</Link>,
+                    // Were href="#" (clicked, did nothing). A new tab keeps the half-filled form.
+                    terms: (chunks) => <a href="https://freeserp.com/terms" target="_blank" rel="noopener" className="text-blue-600 font-medium hover:text-blue-700">{chunks}</a>,
+                    privacy: (chunks) => <a href="https://freeserp.com/privacy" target="_blank" rel="noopener" className="text-blue-600 font-medium hover:text-blue-700">{chunks}</a>,
                   })}
                 </p>
               </div>
@@ -513,7 +527,7 @@ function SignupForm() {
               <div className="field-row pt-1">
                 <button
                   type="submit"
-                  disabled={loading || !agreed}
+                  disabled={loading}
                   className="w-full rounded-2xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-600/30 hover:-translate-y-0.5 active:translate-y-0 disabled:bg-blue-400 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md transition-all duration-200"
                 >
                   {loading ? (

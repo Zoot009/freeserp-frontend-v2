@@ -649,6 +649,7 @@
   },
   "dashProjects": {
     "firstKeywordLabel": "Te volgen zoekwoord",
+    "keywordsToTrackLabel": "Te volgen zoekwoorden (één per regel)",
     "firstKeywordHint": "Gevolgd op Google in {country} · {device}. Je kunt het aanpassen.",
     "firstCheckTitle": "Start je eerste rankingcheck",
     "firstCheckSubtitle": "Je website en één zoekwoord. We kijken waar je in Google staat.",

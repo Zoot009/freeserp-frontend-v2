@@ -4,6 +4,7 @@
 // Gated on cookie consent, matching UtmCapture.
 
 import { trackingAuth, trackingQuery, getVisitorId } from "@/lib/utm"
+import { replayMark } from "@/lib/replay"
 
 const SESSION_ID_KEY = "fs_session_id"
 const BATCH_SIZE = 10
@@ -46,12 +47,19 @@ let scrollTicking = false
 
 // Per-tab session id (groups a single visit). New id per tab/session. Exported so
 // lib/replay.ts can tag its rrweb chunks with the same id as this file's events.
+//
+// A tab arriving from the marketing site carries that site's session id as
+// ?fs_sid= (its app links add it): adopting it makes landing page → signup →
+// onboarding ONE session in the admin, instead of two unrelated halves. Only
+// adopted by a fresh tab, so it never merges two tabs into one recording.
+const SID_RE = /^[A-Za-z0-9-]{8,64}$/
 export function getSessionId(): string {
   if (typeof window === "undefined") return ""
   try {
     let id = sessionStorage.getItem(SESSION_ID_KEY)
     if (!id) {
-      id = crypto.randomUUID()
+      const carried = new URLSearchParams(window.location.search).get("fs_sid")
+      id = carried && SID_RE.test(carried) ? carried : crypto.randomUUID()
       sessionStorage.setItem(SESSION_ID_KEY, id)
     }
     return id
@@ -122,8 +130,12 @@ export function keywordFromQuery(search: string): string | undefined {
 }
 
 // Queue an event; flushed on a short debounce, at batch size, or on page hide.
+// Every event is also dropped into the session recording as a timeline marker
+// (replay runs regardless of consent; the event table does not).
 export function track(name: string, properties?: Record<string, unknown>): void {
-  if (typeof window === "undefined" || !consentGranted()) return
+  if (typeof window === "undefined") return
+  replayMark(name, properties)
+  if (!consentGranted()) return
   const referrer = typeof document !== "undefined" ? document.referrer || undefined : undefined
   // Attach the landing search term to page views, unless the caller set one.
   const keyword = name === "$pageview" ? keywordFromQuery(window.location.search) : undefined
@@ -134,6 +146,103 @@ export function track(name: string, properties?: Record<string, unknown>): void 
     return
   }
   if (!flushTimer) flushTimer = setTimeout(() => flush(), FLUSH_DELAY_MS)
+}
+
+/**
+ * track() at most once per tab session per `key` — for "reached" milestones
+ * (dashboard_reached, onboarding_started, restricted_tool_accessed) that would
+ * otherwise fire on every re-render or revisit and swamp the funnel.
+ */
+export function trackOnce(name: string, properties?: Record<string, unknown>, key = name): void {
+  if (typeof window === "undefined") return
+  try {
+    const k = `fs_once:${key}`
+    if (sessionStorage.getItem(k)) return
+    sessionStorage.setItem(k, "1")
+  } catch {
+    /* storage blocked: fall through and record it */
+  }
+  track(name, properties)
+}
+
+// ── Friction signals: failed requests, error messages, dead / repeated clicks ─
+
+/** "/api/projects/cmf3x…/keywords" → "/api/projects/:id/keywords", so errors group by endpoint. */
+export function endpointPattern(path: string): string {
+  return path
+    .split("?")[0]!
+    .split("/")
+    .map((seg) => (/\d/.test(seg) && seg.length >= 6 ? ":id" : seg))
+    .join("/")
+}
+
+function labelOf(el: Element): string {
+  const text = (el.getAttribute("aria-label") || (el as HTMLElement).innerText || "").trim().replace(/\s+/g, " ")
+  return text.slice(0, 60)
+}
+
+let interactionInited = false
+/**
+ * One set of global listeners, so every screen reports friction without
+ * per-page code:
+ *  - api_error: a request that failed (lib/api.ts raises "api:error")
+ *  - ui_error: an error message appeared ([role=alert] or an error toast)
+ *  - disabled_click: a press on a greyed-out button (pointerdown still fires
+ *    on disabled controls; click does not)
+ *  - rage_click: the same control pressed 3+ times within a second
+ * Labels and messages are app text, trimmed; field values are never read.
+ */
+export function initInteractionTracking(): void {
+  if (typeof window === "undefined" || interactionInited) return
+  interactionInited = true
+
+  window.addEventListener("api:error", (e) => {
+    const d = (e as CustomEvent<{ method: string; path: string; status: number; code?: string }>).detail
+    if (!d || d.path.startsWith("/api/events")) return
+    track("api_error", { method: d.method, endpoint: endpointPattern(d.path), status: d.status, code: d.code ?? null })
+  })
+
+  const seen = new WeakSet<Element>()
+  const report = (el: Element) => {
+    if (seen.has(el)) return
+    seen.add(el)
+    const message = (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 160)
+    if (message) track("ui_error", { message })
+  }
+  new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (!(node instanceof Element)) continue
+        const hits = node.matches('[role="alert"], [data-sonner-toast][data-type="error"]')
+          ? [node]
+          : node.querySelectorAll('[role="alert"], [data-sonner-toast][data-type="error"]')
+        hits.forEach(report)
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true })
+
+  let last: { el: Element | null; at: number; n: number } = { el: null, at: 0, n: 0 }
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const el = (e.target as Element | null)?.closest?.("button, a, [role=button], input[type=submit]")
+      if (!el) return
+      if (el.matches(":disabled, [aria-disabled=true]")) {
+        track("disabled_click", { label: labelOf(el) })
+        return
+      }
+      const now = Date.now()
+      if (last.el === el && now - last.at < 1000) {
+        last.n += 1
+        if (last.n === 3) track("rage_click", { label: labelOf(el) })
+      } else {
+        last = { el, at: now, n: 1 }
+        return
+      }
+      last.at = now
+    },
+    { capture: true, passive: true },
+  )
 }
 
 // ── Page engagement: time-on-page + max scroll depth ───────────────────────

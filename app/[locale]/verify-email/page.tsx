@@ -217,7 +217,7 @@ export default function VerifyEmailPage() {
             <p className="mt-2 text-slate-500">
               {t.rich("subtitle", {
                 email: user?.email ?? t("emailFallback"),
-                em: (chunks) => <span className="font-medium text-slate-900">{chunks}</span>,
+                em: (chunks) => <span data-private className="font-medium text-slate-900">{chunks}</span>,
               })}
             </p>
 

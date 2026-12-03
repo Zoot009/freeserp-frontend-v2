@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import axios from "@/lib/axios"
 import { api } from "@/lib/api"
+import { trackOnce } from "@/lib/analytics"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
 
@@ -20,6 +21,9 @@ export default function BillingSuccessPage() {
   // project". "No projects yet" is the test, which also covers sign-ups that
   // never set the just-signed-up marker.
   const [nextHref, setNextHref] = useState("/dashboard")
+  // Funnel: back from a completed Stripe checkout (the server records the
+  // payment itself from the webhook; this is the user seeing it).
+  useEffect(() => trackOnce("subscription_completed"), [])
   useEffect(() => {
     if (!token) return
     let active = true

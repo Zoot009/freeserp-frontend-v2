@@ -1,5 +1,6 @@
 "use client"
 
+import { toast } from "sonner"
 import { useState } from "react"
 import { api } from "@/lib/api"
 import { Icon } from "./icons"
@@ -44,9 +45,11 @@ export function FavoriteButton({
       if (next) await api.post("/api/favorites", { entityType, entityId })
       else await api.delete("/api/favorites", { body: { entityType, entityId } })
     } catch {
-      // Roll back the optimistic flip on failure.
+      // Roll back the optimistic flip on failure — and say so, or the star
+      // just un-sets itself with no reason.
       setFav(!next)
       onChange?.(!next)
+      toast.error(next ? "Couldn't add to favorites — please try again." : "Couldn't remove from favorites — please try again.")
     } finally {
       setBusy(false)
     }

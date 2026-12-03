@@ -108,7 +108,8 @@ export function errorReason(e: unknown, fallback: string): string {
 
 /** A failure that passes by itself (no connection, a timeout, a rate limit, a server hiccup): worth trying again. */
 export function isTransient(e: unknown): boolean {
-  if (e instanceof ApiError) return e.status === 429 || e.status >= 500
+  // status 0: no answer at all (see noAnswerError).
+  if (e instanceof ApiError) return e.status === 0 || e.status === 429 || e.status >= 500
   return axios.isAxiosError(e)
 }
 
@@ -221,7 +222,80 @@ function existingVisitorId(): string | null {
   }
 }
 
-export async function apiRequest<T = unknown>(path: string, init: RequestInitWithJson = {}): Promise<T> {
+/**
+ * Changes (POST/PUT/PATCH/DELETE) currently on the wire, by method + URL + body.
+ *
+ * A double click — or a second click on a button that seemed to do nothing —
+ * used to send the same change twice: two projects, two checks, two charges.
+ * An identical change already in flight now hands back the SAME promise, so
+ * both callers get the one real answer and the server sees one request. Reads
+ * are left alone (they are cheap, and pollers legitimately overlap).
+ */
+const inFlight = new Map<string, Promise<unknown>>()
+
+function dedupeKey(path: string, init: RequestInitWithJson): string | null {
+  const method = ((init.method as string | undefined) ?? "GET").toUpperCase()
+  if (method === "GET") return null
+  const b = init.body
+  // Only JSON-able bodies can be compared; a file upload is never deduped.
+  if (typeof FormData !== "undefined" && b instanceof FormData) return null
+  if (typeof Blob !== "undefined" && b instanceof Blob) return null
+  try {
+    return `${method} ${buildUrl(path, init.query)} ${JSON.stringify(b ?? null)}`
+  } catch {
+    return null
+  }
+}
+
+export function apiRequest<T = unknown>(path: string, init: RequestInitWithJson = {}): Promise<T> {
+  const key = dedupeKey(path, init)
+  if (!key) return sendRequest<T>(path, init)
+  const pending = inFlight.get(key)
+  if (pending) return pending as Promise<T>
+  const p = sendRequest<T>(path, init).finally(() => inFlight.delete(key))
+  inFlight.set(key, p)
+  return p
+}
+
+const RETRY_DELAY_MS = 800
+
+/**
+ * Tell analytics a request failed ("api:error"; lib/analytics.ts listens), so
+ * failures show up in the funnel and as markers in the session recording. An
+ * event rather than an import because analytics → utm → this file.
+ */
+function reportFailure(method: string, path: string, status: number, code?: string): void {
+  if (typeof window === "undefined") return
+  try {
+    window.dispatchEvent(new CustomEvent("api:error", { detail: { method, path, status, code } }))
+  } catch {
+    /* never let reporting break a request */
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * A request that got no answer at all, in words a person can act on. Thrown as
+ * an ApiError (status 0) so every page that shows `err.message` says this
+ * instead of axios's "Network Error" / "timeout of 20000ms exceeded".
+ * A change that timed out may still have gone through, so it says to check
+ * before repeating it rather than inviting a double submit.
+ */
+function noAnswerError(e: unknown, isRead: boolean): ApiError {
+  const timedOut = axios.isAxiosError(e) && (e.code === "ECONNABORTED" || e.code === "ETIMEDOUT")
+  if (timedOut) {
+    return new ApiError(
+      isRead
+        ? "The server took too long to answer. Please try again."
+        : "The server took too long to answer. Check whether it went through before trying again.",
+      0,
+      "timeout",
+    )
+  }
+  return new ApiError("Couldn't reach FreeSERP. Check your internet connection and try again.", 0, "network_error")
+}
+
+async function sendRequest<T = unknown>(path: string, init: RequestInitWithJson = {}): Promise<T> {
   // Demo reports never reach the network: their data is generated in-process
   // and every write is refused (lib/demo/index.ts).
   const demo = await demoResponse(path, (init.method as string | undefined) ?? "GET")
@@ -248,7 +322,8 @@ export async function apiRequest<T = unknown>(path: string, init: RequestInitWit
 
   // axios serializes an object `data` to JSON itself (Content-Type is set
   // above), so we hand it the raw body rather than a pre-stringified string.
-  const doRequest = async (token: string | null): Promise<AxiosResponse> =>
+  const isRead = ((rest.method as string | undefined) ?? "GET").toUpperCase() === "GET"
+  const once = (token: string | null): Promise<AxiosResponse> =>
     axios.request({
       url: buildUrl(path, query),
       method: (rest.method as string | undefined) ?? "GET",
@@ -259,6 +334,36 @@ export async function apiRequest<T = unknown>(path: string, init: RequestInitWit
       timeout: REQUEST_TIMEOUT_MS,
       validateStatus: () => true,
     })
+  // A read that hit a connection blip or a gateway hiccup (502/503/504) gets
+  // one more try before anyone sees an error — reads are safe to repeat.
+  // Changes are never retried here: the first one may have landed.
+  const doRequest = async (token: string | null): Promise<AxiosResponse> => {
+    try {
+      const r = await once(token)
+      if (isRead && (r.status === 502 || r.status === 503 || r.status === 504)) {
+        await sleep(RETRY_DELAY_MS)
+        return await once(token)
+      }
+      return r
+    } catch (e) {
+      // A request cancelled on purpose stays a cancellation: callers ignore it.
+      if (axios.isCancel(e)) throw e
+      if (!isRead) {
+        const err = noAnswerError(e, false)
+        reportFailure(((rest.method as string | undefined) ?? "POST").toUpperCase(), path, 0, err.code)
+        throw err
+      }
+      await sleep(RETRY_DELAY_MS)
+      try {
+        return await once(token)
+      } catch (e2) {
+        if (axios.isCancel(e2)) throw e2
+        const err = noAnswerError(e2, true)
+        reportFailure("GET", path, 0, err.code)
+        throw err
+      }
+    }
+  }
 
   let res = await doRequest(skipAuth ? null : getAccessToken())
 
@@ -296,6 +401,7 @@ export async function apiRequest<T = unknown>(path: string, init: RequestInitWit
 
   if (res.status < 200 || res.status >= 300) {
     const err = readError(res)
+    reportFailure(((rest.method as string | undefined) ?? "GET").toUpperCase(), path, res.status, err.code)
     // Global paywall signal: any 402 (quota exhausted, trial ended, plan limit
     // reached) also fires an event so the dashboard's upsell modal can offer the
     // upgrade path. Callers still receive the throw and keep their own handling.

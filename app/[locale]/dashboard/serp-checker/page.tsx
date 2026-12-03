@@ -529,7 +529,7 @@ export default function SerpCheckerPage() {
             type="submit"
             className="btn primary"
             style={{ flex: "0 0 auto", minWidth: 160, height: 46, justifyContent: "center" }}
-            disabled={!canSubmit}
+            disabled={processing}
           >
             {processing ? <><Icon.refresh /> {t("form.checking")}</> : <><Icon.zap /> {t("form.checkRankings")}</>}
           </button>

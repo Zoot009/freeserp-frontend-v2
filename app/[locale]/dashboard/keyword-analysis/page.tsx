@@ -161,7 +161,6 @@ function KeywordAnalysisContent() {
     }
   }
 
-  const canSubmit = url.trim().length > 0 && keyword.trim().length > 0 && !submitting
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -244,6 +243,7 @@ function KeywordAnalysisContent() {
                 className="input lg"
                 style={{ paddingLeft: 38, paddingRight: lockedBase ? 34 : undefined }}
                 placeholder={lockedBase ? `${lockedBase}page-path` : "https://example.com/page"}
+                required
                 value={url}
                 onChange={(e) => {
                   // Domain locked (project context): accept edits only when the
@@ -293,7 +293,7 @@ function KeywordAnalysisContent() {
             <CreditCost action={CREDIT_ACTION_KEYS.keywordScore} />
             <span className="tiny muted">We crawl the page, check its on-page and technical SEO, and fetch its authority.</span>
           </div>
-          <button type="submit" className="btn primary ka-go" disabled={!canSubmit}>
+          <button type="submit" className="btn primary ka-go" disabled={submitting}>
             {submitting ? <><span className="spin" style={{ display: "inline-flex" }}><Icon.refresh /></span> Starting…</> : <><Icon.search /> Score this page</>}
           </button>
         </div>

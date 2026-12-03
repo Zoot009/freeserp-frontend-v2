@@ -447,8 +447,15 @@ function CompetitorAnalysisContent() {
             <button
               type="button"
               className="btn sm"
-              onClick={() => void runSerpLookup()}
-              disabled={!domain.trim() || !keyword.trim() || serpLookupInFlight || quotaBlocked || remainingSlots() <= 0}
+              onClick={() => {
+                // Said, not silently disabled: a greyed-out button reads as broken.
+                if (!domain.trim() || !keyword.trim()) {
+                  setSerpError("Enter your site and a target keyword above first — e.g. example.com and \"best crm software\".")
+                  return
+                }
+                void runSerpLookup()
+              }}
+              disabled={serpLookupInFlight || quotaBlocked || remainingSlots() <= 0}
             >
               {serpLookupInFlight ? (
                 <><span className="spin" style={{ display: "inline-flex" }}><Icon.refresh /></span> Searching…</>

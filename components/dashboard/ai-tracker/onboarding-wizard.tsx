@@ -327,6 +327,12 @@ export function OnboardingWizard({
 
   const step1Ready = brandName.trim().length > 1
   const step4Ready = chosenPrompts.length > 0 && platforms.length > 0
+  // What a greyed-out Continue / Start tracking is waiting for, said beside it.
+  const blocker =
+    step === 1 && !step1Ready ? "Enter your brand name to continue."
+    : step === 3 && chosenPrompts.length === 0 ? "Pick at least one prompt to continue."
+    : step === 4 && !step4Ready ? (chosenPrompts.length === 0 ? "Pick at least one prompt to track." : "Pick at least one AI assistant to track.")
+    : null
 
   // Each prompt on each assistant at that assistant's own rate, summed — the
   // dear pair (Claude, Perplexity) and the cheap pair cannot share one number.
@@ -728,7 +734,12 @@ export function OnboardingWizard({
           )}
         </div>
 
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, alignItems: "center" }}>
+          {blocker && (
+            <span className="tiny" style={{ color: "var(--warn, #d97706)" }} aria-live="polite">
+              {blocker}
+            </span>
+          )}
           {step === 1 && (
             <button type="button" className="btn primary" disabled={!step1Ready} onClick={() => go(2)}>
               Continue <Icon.chevR />

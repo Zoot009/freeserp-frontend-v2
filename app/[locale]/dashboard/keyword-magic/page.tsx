@@ -575,7 +575,7 @@ export default function KeywordMagicPage() {
             You've used all {usage.limit} of today's Keyword Magic searches. They reset daily.
           </span>
           {usage.plan === "free" && (
-            <a className="btn primary sm" href="/dashboard/billing" style={{ flexShrink: 0 }}>
+            <a className="btn primary sm" href="/dashboard/billing" target="_blank" rel="noopener" style={{ flexShrink: 0 }}>
               <Icon.zap /> {t("kmUpgradeForMore")}
             </a>
           )}
@@ -594,6 +594,7 @@ export default function KeywordMagicPage() {
               className="input lg"
               style={{ paddingLeft: 38 }}
               placeholder={t("kmSeedPlaceholder")}
+              required
               value={seed}
               maxLength={SEED_MAX}
               onChange={(e) => setSeed(e.target.value)}
@@ -685,7 +686,7 @@ export default function KeywordMagicPage() {
               })}
             </div>
           </Field>
-          <button type="submit" className="btn primary km-go" disabled={loading || !seed.trim() || outOfSearches}>
+          <button type="submit" className="btn primary km-go" disabled={loading || outOfSearches}>
             {loading
               ? <><span className="spin" style={{ display: "inline-flex" }}><Icon.refresh /></span> {t("kmSearching")}</>
               : <><Icon.search /> {t("kmFindKeywords")}</>}
@@ -762,7 +763,7 @@ export default function KeywordMagicPage() {
           <div className="sub" style={{ marginBottom: 16 }}>
             {error ?? "This is available on paid plans — upgrade for more keywords per search, more searches per day, and the Related view."}
           </div>
-          <a className="btn primary" href="/dashboard/billing" style={{ display: "inline-flex" }}>
+          <a className="btn primary" href="/dashboard/billing" target="_blank" rel="noopener" style={{ display: "inline-flex" }}>
             <Icon.zap /> {t("kmSeePlans")}
           </a>
         </div>
@@ -1089,7 +1090,7 @@ export default function KeywordMagicPage() {
               Your {usage.plan === "paid" ? "" : "free "}plan includes {usage.limit} Keyword Magic {usage.limit === 1 ? "search" : "searches"} per day, each returning up to {usage.keywordLimit.toLocaleString()} keywords. They reset daily.
             </div>
             {usage.plan === "free" && (
-              <a className="btn primary" href="/dashboard/billing" style={{ display: "inline-flex" }}>
+              <a className="btn primary" href="/dashboard/billing" target="_blank" rel="noopener" style={{ display: "inline-flex" }}>
                 <Icon.zap /> {t("kmUpgradeForMoreSearches")}
               </a>
             )}

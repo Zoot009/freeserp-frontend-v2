@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl"
 import { Link, useRouter } from "@/i18n/navigation"
 import { LanguageSwitcher } from "@/components/language-switcher"
 import { useAuth } from "@/lib/auth"
+import { useSignedOutOnly } from "@/hooks/use-signed-out-only"
+import { AuthPageLoader } from "@/components/auth-page-loader"
 import gsap from "gsap"
 import Image from "next/image"
 
@@ -33,7 +35,7 @@ function OtpLoginForm() {
   const searchParams = useSearchParams()
   const nextPath = safeNext(searchParams.get("next"))
   const router = useRouter()
-  const { user, loading: authLoading, requestLoginOtp, verifyLoginOtp } = useAuth()
+  const { requestLoginOtp, verifyLoginOtp } = useAuth()
 
   const containerRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -49,9 +51,9 @@ function OtpLoginForm() {
   const [success, setSuccess] = useState("")
   const [cooldown, setCooldown] = useState(0)
 
-  useEffect(() => {
-    if (!authLoading && user) router.push(nextPath)
-  }, [user, authLoading, router, nextPath])
+  // Already signed in: never flash the form — wait for the session check,
+  // then go on once (hooks/use-signed-out-only.ts).
+  const { showForm } = useSignedOutOnly(nextPath)
 
   // Entrance animation — mirrors the login page. Re-run on step change so the
   // freshly-rendered code inputs animate in.
@@ -85,7 +87,7 @@ function OtpLoginForm() {
       }
     })
     return () => ctx.revert()
-  }, [step])
+  }, [step, showForm])
 
   // Resend cooldown ticker
   useEffect(() => {
@@ -182,6 +184,8 @@ function OtpLoginForm() {
     void sendCode()
   }
 
+  if (!showForm) return <AuthPageLoader />
+
   return (
     <main className="min-h-screen bg-white text-slate-900 grid lg:grid-cols-2">
       {/* Left — form */}
@@ -221,7 +225,7 @@ function OtpLoginForm() {
               ) : (
                 t.rich("subtitleCode", {
                   email,
-                  em: (chunks) => <span className="font-medium text-slate-900">{chunks}</span>,
+                  em: (chunks) => <span data-private className="font-medium text-slate-900">{chunks}</span>,
                 })
               )}
             </p>

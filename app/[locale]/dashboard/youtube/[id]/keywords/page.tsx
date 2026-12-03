@@ -652,7 +652,9 @@ function AddKeywordsModal({
                 <button type="submit" className="btn primary" disabled={loading || nothingNew}>
                   {loading
                     ? "Adding…"
-                    : `Add ${newCount} keyword${newCount === 1 ? "" : "s"}`}
+                    : nothingNew
+                      ? "All already tracked"
+                      : `Add ${newCount} keyword${newCount === 1 ? "" : "s"}`}
                 </button>
               </>
             )}

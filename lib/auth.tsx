@@ -38,6 +38,13 @@ interface AuthContextValue {
   user: User | null
   token: string | null
   loading: boolean
+  /**
+   * True once the server has answered /api/auth/me for this page load. Unlike
+   * `loading`, a user hydrated from the local cache does NOT count: that copy
+   * may belong to an expired session. Signed-out-only pages (signup, login)
+   * wait for this before deciding between the form and a redirect.
+   */
+  sessionChecked: boolean
   register: (data: RegisterData) => Promise<void>
   login: (data: LoginData) => Promise<{ emailVerified: boolean }>
   loginWithGoogle: (accessToken: string) => Promise<{ isNewUser: boolean }>
@@ -67,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [token, setToken] = useState<string | null>(getAccessToken())
   const [loading, setLoading] = useState(true)
+  const [sessionChecked, setSessionChecked] = useState(false)
 
   // Mirror `loading` into a ref so the pageshow listener can read it without
   // re-subscribing on every change.
@@ -103,6 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     } finally {
       if (!silent) setLoading(false)
+      setSessionChecked(true)
     }
   }, [])
 
@@ -251,7 +260,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, loading, register, login, loginWithGoogle, loginWithFacebook, loginWithGithub, requestLoginOtp, verifyLoginOtp, logout, verifyEmail, resendVerify, forgotPassword, resetPassword, refreshUser }}
+      value={{ user, token, loading, sessionChecked, register, login, loginWithGoogle, loginWithFacebook, loginWithGithub, requestLoginOtp, verifyLoginOtp, logout, verifyEmail, resendVerify, forgotPassword, resetPassword, refreshUser }}
     >
       {children}
     </AuthContext.Provider>

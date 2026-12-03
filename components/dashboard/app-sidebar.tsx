@@ -33,9 +33,14 @@ import {
   BadgeCheck,
   PenLine,
   MessageSquareText,
+  Lock,
 } from "lucide-react"
 import { UserMenu } from "@/components/dashboard/user-menu"
 import { useAuth } from "@/lib/auth"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { startingMonthlyPrice, useCreditRates } from "@/lib/credits"
+import { PLANS_HREF } from "@/components/dashboard/paid-tool-gate"
+import { track } from "@/lib/analytics"
 import {
   ChatGptMarkIcon,
   ClaudeMarkIcon,
@@ -185,11 +190,18 @@ type Props = React.ComponentProps<typeof Sidebar> & {
 
 export function AppSidebar({ name, plan, initial, ...props }: Props) {
   const t = useTranslations("dashboardNav")
+  const tGate = useTranslations("paidGate")
   const { user } = useAuth()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const search = searchParams.toString()
   const { setOpenMobile } = useSidebar()
+  // The account's real access (same answer as the server's paid-tool gate). A
+  // paying account sees no tags at all — everything is open to it. Until the
+  // answer arrives (null), restricted tools keep their tag.
+  const { paid } = usePaidAccess(user?.id)
+  const { rates } = useCreditRates()
+  const fromPrice = startingMonthlyPrice(rates)
 
   // On phones the sidebar is a sheet over the page: close it once a link takes you somewhere.
   React.useEffect(() => setOpenMobile(false), [pathname, search, setOpenMobile])
@@ -231,18 +243,27 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
               </SidebarMenuItem>
             )
           }
+          const restricted = !FREE_KEYS.has(it.key)
+          // Still a link: the page shows the demo and says what a plan costs.
+          const locked = restricted && paid !== true
           return (
             <SidebarMenuItem key={it.url}>
-              <SidebarMenuButton asChild isActive={isActive(it.url, pathname, search)} tooltip={t(it.key)}>
+              <SidebarMenuButton
+                asChild
+                isActive={isActive(it.url, pathname, search)}
+                // The icon rail hides the tag, so the tooltip carries it.
+                tooltip={locked ? `${t(it.key)} · ${t("paidTag")}` : t(it.key)}
+              >
                 <Link href={it.url} onClick={() => setOpenMobile(false)}>
                   <Icon />
                   <span>{t(it.key)}</span>
-                  {tags && (
+                  {tags && paid !== true && (
                     <Badge
-                      variant={FREE_KEYS.has(it.key) ? "outline" : "secondary"}
-                      className="ml-auto text-[10px] px-1.5 py-0 group-data-[collapsible=icon]:hidden"
+                      variant={restricted ? "secondary" : "outline"}
+                      className="ml-auto gap-0.5 text-[10px] px-1.5 py-0 group-data-[collapsible=icon]:hidden"
                     >
-                      {t(FREE_KEYS.has(it.key) ? "freeTag" : "paidTag")}
+                      {locked && <Lock className="size-2.5" aria-hidden />}
+                      {t(restricted ? "paidTag" : "freeTag")}
                     </Badge>
                   )}
                 </Link>
@@ -284,6 +305,22 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
       </SidebarContent>
 
       <SidebarFooter>
+        {/* What the locks cost to open, said once, where every locked tool can see it. */}
+        {paid === false && fromPrice && (
+          <a
+            href={PLANS_HREF}
+            target="_blank"
+            rel="noopener"
+            onClick={() => track("upgrade_cta_clicked", { placement: "sidebar" })}
+            className="mx-2 flex items-center gap-2 rounded-lg border border-brand/25 bg-brand/6 px-3 py-2 text-xs group-data-[collapsible=icon]:hidden"
+          >
+            <Lock className="size-3.5 shrink-0 text-brand" aria-hidden />
+            <span className="min-w-0 flex-1 leading-snug">
+              <span className="font-semibold">{tGate("sidebarFrom", { price: fromPrice })}</span>
+              <span className="block text-muted-foreground">{tGate("sidebarUnlock")}</span>
+            </span>
+          </a>
+        )}
         <SidebarMenu>
           <SidebarMenuItem>
             {/* Opens UPWARD, aligned to the row's left edge, so it stays inside
@@ -303,7 +340,7 @@ export function AppSidebar({ name, plan, initial, ...props }: Props) {
                   {initial}
                 </div>
                 <div className="flex min-w-0 flex-col leading-none">
-                  <span className="truncate text-sm font-medium capitalize">{name}</span>
+                  <span data-private className="truncate text-sm font-medium capitalize">{name}</span>
                   <span className="text-xs text-muted-foreground">{plan}</span>
                 </div>
                 <ChevronsUpDown className="ml-auto size-4 shrink-0" />

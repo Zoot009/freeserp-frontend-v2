@@ -92,9 +92,9 @@ export function UserMenu({
       >
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col gap-0.5">
-            <span className="truncate text-sm font-medium capitalize">{name}</span>
+            <span data-private className="truncate text-sm font-medium capitalize">{name}</span>
             {user?.email && (
-              <span className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
+              <span data-private className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
             )}
           </div>
         </DropdownMenuLabel>

@@ -134,7 +134,7 @@ export default function ForgotPasswordPage() {
                       <p className="text-sm text-slate-700">
                         {t.rich("sentText", {
                           email,
-                          em: (chunks) => <span className="font-medium text-blue-700">{chunks}</span>,
+                          em: (chunks) => <span data-private className="font-medium text-blue-700">{chunks}</span>,
                         })}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">

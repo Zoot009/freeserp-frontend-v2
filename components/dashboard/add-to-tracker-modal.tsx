@@ -298,10 +298,17 @@ export function AddToTrackerModal({
   }
 
   const noProjects = !fixedProjectId && projects != null && projects.length === 0
+  const downOnBackdrop = useRef(false)
 
   return (
     <div className="fs-app">
-      <div className="modal-bg" onClick={onClose}>
+      {/* Closes only on a click that starts AND ends on the backdrop: a text
+          selection released outside the dialog must not throw it away. */}
+      <div
+        className="modal-bg"
+        onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget }}
+        onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) onClose() }}
+      >
         <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
           <div className="modal-h">
             <div>
@@ -501,8 +508,10 @@ export function AddToTrackerModal({
               <button
                 type="submit"
                 className="btn primary"
-                disabled={loading || !projectId || selected.length === 0 || selectedEngines.length === 0 || !location}
-                title={!location ? "Pick a search location first" : undefined}
+                // Missing project / keywords / location are said by the submit
+                // handler's message rather than by a silently dead button.
+                disabled={loading || selectedEngines.length === 0}
+                aria-busy={loading}
               >
                 {loading
                   ? "Adding…"

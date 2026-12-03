@@ -89,21 +89,9 @@ export function clearPendingDomain(name = COOKIE): void {
 }
 
 /**
- * Re-write the pending domain as a cookie on THIS origin.
- *
- * Called from the signup page when it arrives with `?domain=`. Without this the
- * query-string channel is dead: signup navigates to /dashboard/projects without
- * carrying its query along, so the reader there would never see it. Persisting
- * it as a cookie hands it to the existing reader unchanged.
- *
  * Host-only (no `domain=` attribute) — this is the app's own origin and the
  * value never needs to travel back to the marketing site.
  */
-export function persistPendingDomain(raw: string): void {
-  const domain = normalizeDomain(raw)
-  if (domain) writeCookie(COOKIE, domain)
-}
-
 function writeCookie(name: string, value: string): void {
   if (typeof document === "undefined") return
   try {
@@ -127,23 +115,60 @@ function writeCookie(name: string, value: string): void {
 
 const KEYWORD_COOKIE = "fs_pending_keyword"
 
+/**
+ * Most keywords one handoff carries. Each becomes a tracked keyword with a
+ * rank check, so a long list would quietly spend a new account's credits.
+ * ponytail: matches AUTO_TRACK_MAX in create-project-modal; raise both together.
+ */
+export const PENDING_KEYWORDS_MAX = 10
+
 export interface PendingKeyword {
-  keyword: string
+  /** One or more, de-duplicated, in the order given. */
+  keywords: string[]
   /** Country code, the same value the add-keywords API takes as `location`. */
   location: string
   device: "desktop" | "mobile"
 }
 
-/** Null unless every field is plausible: the cookie is as untrusted as the domain one. */
+/** Trim, collapse whitespace, drop control chars; null if empty or oversized. */
+function cleanKeyword(raw: unknown): string | null {
+  if (typeof raw !== "string") return null
+  // eslint-disable-next-line no-control-regex
+  const k = raw.replace(/[\u0000-\u001f\u007f]/g, " ").trim().replace(/\s+/g, " ")
+  return k && k.length <= 200 ? k : null
+}
+
+function cleanKeywords(list: unknown[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of list) {
+    const k = cleanKeyword(raw)
+    if (!k || seen.has(k.toLowerCase())) continue
+    seen.add(k.toLowerCase())
+    out.push(k)
+    if (out.length === PENDING_KEYWORDS_MAX) break
+  }
+  return out
+}
+
+/**
+ * Null unless the value is plausible: the cookie is as untrusted as the domain
+ * one. Accepts `{ keywords: [...] }` and the single `{ keyword }` shape that the
+ * marketing site's cookie and the account's saved signup keyword still use.
+ */
+export function toPendingKeyword(v: unknown): PendingKeyword | null {
+  if (!v || typeof v !== "object") return null
+  const o = v as { keyword?: unknown; keywords?: unknown; location?: unknown; device?: unknown }
+  const keywords = cleanKeywords(Array.isArray(o.keywords) ? o.keywords : [o.keyword])
+  const location = typeof o.location === "string" ? o.location.trim().toLowerCase() : ""
+  if (!keywords.length || !/^[a-z]{2,8}$/.test(location)) return null
+  return { keywords, location, device: o.device === "mobile" ? "mobile" : "desktop" }
+}
+
 export function parsePendingKeyword(raw: string | null): PendingKeyword | null {
   if (!raw) return null
   try {
-    const v = JSON.parse(raw) as Partial<PendingKeyword>
-    const keyword = typeof v.keyword === "string" ? v.keyword.trim().replace(/\s+/g, " ") : ""
-    const location = typeof v.location === "string" ? v.location.trim().toLowerCase() : ""
-    if (!keyword || keyword.length > 200) return null
-    if (!/^[a-z]{2,8}$/.test(location)) return null
-    return { keyword, location, device: v.device === "mobile" ? "mobile" : "desktop" }
+    return toPendingKeyword(JSON.parse(raw))
   } catch {
     return null
   }
@@ -154,10 +179,55 @@ export function readPendingKeyword(): PendingKeyword | null {
   return parsePendingKeyword(readCookie(KEYWORD_COOKIE))
 }
 
-/** Re-written on the app's origin by the signup page, like persistPendingDomain. */
-export function persistPendingKeyword(p: PendingKeyword): void {
-  const valid = parsePendingKeyword(JSON.stringify(p))
-  if (valid) writeCookie(KEYWORD_COOKIE, JSON.stringify(valid))
+/** The add-keywords API body items, each in the handoff's country and device. */
+export function keywordItems(p: PendingKeyword, keywords = p.keywords) {
+  return keywords.map((keyword) => ({ keyword, location: p.location, device: p.device }))
+}
+
+/**
+ * What a marketing-site link handed over in its query string. Supported:
+ *   domain | url | website   the site (any URL form; normalised to a host)
+ *   keyword | keywords       repeatable, and each may be a comma/newline list
+ *   country | location       country code, default "us" (the API's default)
+ *   device                   desktop | mobile
+ * Everything is validated; anything implausible is dropped, never guessed at.
+ */
+export function pendingFromParams(params: URLSearchParams): { domain: string | null; keyword: PendingKeyword | null } {
+  const rawDomain = params.get("domain") || params.get("url") || params.get("website") || ""
+  const keywords = [...params.getAll("keyword"), ...params.getAll("keywords")].flatMap((v) => v.split(/[,\n]/))
+  return {
+    domain: rawDomain ? normalizeDomain(rawDomain) : null,
+    keyword: keywords.length
+      ? toPendingKeyword({
+          keywords,
+          location: params.get("country") || params.get("location") || "us",
+          device: params.get("device"),
+        })
+      : null,
+  }
+}
+
+/**
+ * Save a marketing link's site / keywords as cookies on this origin, so they
+ * survive the rest of sign-up: email verification, OAuth redirects, /flow and
+ * page refreshes. Called by the signup and login pages. Only overwrites what the
+ * link actually carries, so a bare /signup never wipes an earlier handoff.
+ */
+export function capturePendingFromUrl(params: URLSearchParams): void {
+  const { domain, keyword } = pendingFromParams(params)
+  if (domain) writeCookie(COOKIE, domain)
+  if (keyword) writeCookie(KEYWORD_COOKIE, JSON.stringify(keyword))
+}
+
+/** Used up (project created / keywords tracked) or dismissed. */
+export function clearPendingHandoff(): void {
+  clearPendingDomain()
+  clearPendingKeyword()
+}
+
+/** Something from the marketing site is still waiting to become a project. */
+export function hasPendingHandoff(): boolean {
+  return !!(readPendingDomain() || readPendingKeyword())
 }
 
 export function clearPendingKeyword(): void {
@@ -179,8 +249,10 @@ export async function saveSignupIntent(post: (path: string, body: unknown) => Pr
   const domain = readPendingDomain()
   if (!domain) return
   const kw = readPendingKeyword()
+  // The account stores one keyword (for the activation emails); the full list
+  // stays in the cookie for this browser's first project.
   await post("/api/me/signup-intent", {
     domain,
-    ...(kw ? { keyword: kw.keyword, location: kw.location, device: kw.device } : {}),
+    ...(kw ? { keyword: kw.keywords[0], location: kw.location, device: kw.device } : {}),
   }).catch(() => undefined)
 }

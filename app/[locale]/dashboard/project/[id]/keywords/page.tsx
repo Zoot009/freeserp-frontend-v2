@@ -9,6 +9,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { toast } from "sonner"
+import { track } from "@/lib/analytics"
 import { freeAddedNote } from "@/lib/billing-config"
 import { useEngines, engineOf, DEFAULT_ENGINE } from "@/hooks/use-engines"
 import { useTutorial } from "@/lib/tutorial"
@@ -524,7 +525,23 @@ function AddKeywordsModal({
   // count, and passing `loading` lets it reserve its own height instead of
   // popping into the middle of the form when the fetch lands.
   const { engines: availableEngines, loading: enginesLoading } = useEngines()
-  const [raw, setRaw] = useState("")
+  // The staged list is a DRAFT, kept in this browser per project until it is
+  // added or discarded: closing the form (or the tab) no longer throws away the
+  // keywords someone picked. It is never auto-ADDED — adding runs a paid first
+  // check, so that only happens on the explicit button.
+  const draftKey = `fs_kw_draft:${projectId}`
+  const [raw, setRaw] = useState(() => {
+    try { return localStorage.getItem(draftKey) ?? "" } catch { return "" }
+  })
+  useEffect(() => {
+    try {
+      if (raw.trim()) localStorage.setItem(draftKey, raw)
+      else localStorage.removeItem(draftKey)
+    } catch { /* storage blocked: the form still works, just without a draft */ }
+  }, [raw, draftKey])
+  const clearDraft = () => { try { localStorage.removeItem(draftKey) } catch {} }
+  // Read once on open: says why the box already has keywords in it.
+  const restoredDraft = useRef(raw.trim().length > 0).current
   // Default market = wherever the visitor is, resolved from their IP. This used
   // to be hardcoded to India for everyone. `knownGeoCountry()` is the answer if
   // a previous open (or the page's warm-up below) already fetched it, so the
@@ -579,6 +596,9 @@ function AddKeywordsModal({
   // only checking it does — so the list is unlimited, and the daily check
   // allowance is what rations the expensive part.
   const pendingLines = raw.split(/[\r\n,]+/).map((l) => l.trim()).filter(Boolean)
+  // What the button will actually send: each keyword once, whatever its case
+  // or however many times it was typed / clicked in.
+  const uniqueLines = [...new Map(pendingLines.map((l) => [l.toLowerCase(), l])).values()]
 
   // Anchor the related-keyword suggestions to the FIRST keyword entered (not the
   // last word being typed), so they stay stable as the user clicks to add more
@@ -662,8 +682,8 @@ function AddKeywordsModal({
   const pendingSet = new Set(pendingLines.map((l) => l.toLowerCase()))
   const existingSet = new Set(existingKeywords.map((k) => k.toLowerCase()))
   // Checks this add asks for: keywords not tracked yet, once per engine.
-  const newChecks =
-    pendingLines.filter((l) => !existingSet.has(l.toLowerCase())).length * Math.max(1, selectedEngines.length)
+  const alreadyTracked = uniqueLines.filter((l) => existingSet.has(l.toLowerCase())).length
+  const newChecks = (uniqueLines.length - alreadyTracked) * Math.max(1, selectedEngines.length)
   // Adding runs the first check for the NEW keywords only, on the standard
   // queue (keywords.service sends it as a background check, never priority),
   // so that is the price of this button.
@@ -745,13 +765,19 @@ function AddKeywordsModal({
     else void submitKeywords()
   }
 
+  // Synchronous twin of `loading`, so a double click can't send the list twice.
+  const submittingRef = useRef(false)
   const submitKeywords = async () => {
-    const lines = raw.split(/[\r\n,]+/).map((l) => l.trim()).filter(Boolean)
-    if (!lines.length) { setError("Enter at least one keyword"); return }
+    const lines = uniqueLines
+    if (!lines.length) { setError("Enter at least one keyword, or click a suggestion to select it."); return }
     // No fallback market exists, so an unset location has to stop the submit
     // rather than send "" and have the backend reject it with something vaguer.
     if (!location) { setError("Pick a search location — we couldn't detect yours."); return }
+    if (submittingRef.current) return
+    submittingRef.current = true
     setError(""); setLoading(true)
+    // Funnel: what was picked (the server records keywords_added on success).
+    track("keywords_selected", { count: lines.length, engines: selectedEngines.length, fromDraft: restoredDraft })
     try {
       // `engines` is sent per keyword. The backend expands it to one row per
       // keyword per engine — which is what "engine is part of a keyword's
@@ -793,22 +819,55 @@ function AddKeywordsModal({
       // keywords — let the backend decide (deduped per account, so it won't
       // re-fire on a later new project the way the old per-browser guard could).
       if (currentCount === 0) void trackMilestone("first-set-keywords-added")
+      // Saved: the draft has done its job.
+      clearDraft()
       onAdded(device, selectedEngines)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to add keywords")
-    } finally { setLoading(false) }
+      track("keywords_add_failed", { reason: err instanceof ApiError ? err.code : "unknown", count: lines.length })
+      // The list stays in the form (and the draft), so a retry is one click.
+      setError(
+        err instanceof ApiError
+          ? `${err.message} Your keywords are still here — fix that and press Add again.`
+          : "Couldn't add the keywords — check your connection and try again. Your list is still here.",
+      )
+    } finally {
+      submittingRef.current = false
+      setLoading(false)
+    }
   }
+
+  // Closing with keywords selected but not added asks first, instead of
+  // silently dropping them. The draft is kept either way unless discarded.
+  const [confirmClose, setConfirmClose] = useState(false)
+  useEffect(() => setConfirmClose(false), [raw])
+  const requestClose = () => {
+    if (loading) return
+    if (uniqueLines.length > 0) setConfirmClose(true)
+    else onClose()
+  }
+  const discardAndClose = () => { clearDraft(); onClose() }
+  // Only a click that both STARTS and ENDS on the backdrop closes the form.
+  // Selecting text in the keyword box (or dragging its resize handle) and
+  // letting go outside the dialog fires a click on the backdrop too — that was
+  // the form vanishing mid-edit, taking the selected keywords with it.
+  const downOnBackdrop = useRef(false)
+  const n = uniqueLines.length
+  const kwCount = `${n} keyword${n === 1 ? "" : "s"}`
 
   return (
     <div className="fs-app">
-      <div className="modal-bg" onClick={onClose}>
+      <div
+        className="modal-bg"
+        onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget }}
+        onClick={(e) => { if (downOnBackdrop.current && e.target === e.currentTarget) requestClose() }}
+      >
         <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
           <div className="modal-h">
             <div>
               <div className="eyebrow" style={{ margin: 0, fontSize: 11 }}><span className="spark"><Icon.spark /></span> TRACK KEYWORDS</div>
               <div className="b" style={{ fontSize: 18, marginTop: 4 }}>Add keywords</div>
             </div>
-            <button type="button" onClick={onClose} className="icon-btn" aria-label="Close"><Icon.close /></button>
+            <button type="button" onClick={requestClose} className="icon-btn" aria-label="Close"><Icon.close /></button>
           </div>
           <form onSubmit={handleSubmit}>
             <div className="modal-b" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -828,9 +887,17 @@ function AddKeywordsModal({
                 device={device}
               />
               <div className="field">
-                <label style={{ margin: 0 }}>
-                  Keywords <span className="muted" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>(one per line or comma-separated)</span>
-                </label>
+                <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <label style={{ margin: 0 }}>
+                    Keywords <span className="muted" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>(one per line or comma-separated)</span>
+                  </label>
+                  {/* How many are selected — and that they are not added yet. */}
+                  {n > 0 && (
+                    <span className="tiny" style={{ fontWeight: 600, color: "var(--brand)", whiteSpace: "nowrap" }} aria-live="polite">
+                      {n} selected{alreadyTracked > 0 ? ` · ${alreadyTracked} already tracked` : ""}
+                    </span>
+                  )}
+                </div>
                 <textarea
                   ref={taRef}
                   required
@@ -847,6 +914,18 @@ function AddKeywordsModal({
                     lineHeight: 1.5,
                   }}
                 />
+                {restoredDraft && n > 0 && (
+                  <span className="tiny" style={{ color: "var(--brand)" }}>
+                    Restored the keywords you selected last time — they aren&apos;t added until you press Add.{" "}
+                    <button
+                      type="button"
+                      onClick={() => setRaw("")}
+                      style={{ background: "none", border: "none", padding: 0, color: "inherit", textDecoration: "underline", cursor: "pointer", font: "inherit" }}
+                    >
+                      Clear
+                    </button>
+                  </span>
+                )}
                 <span className="tiny muted">
                   {isFree
                     ? `Add as many keywords as you like (${currentCount} tracked). The free plan checks ${dailyLimit} a day; the rest can be checked the next day, or upgrade to check them all.`
@@ -972,7 +1051,7 @@ function AddKeywordsModal({
                     <span className="tiny muted">
                       {visibleSuggestions.length === 0 && suggLoading
                         ? "Finding related keywords…"
-                        : "Related keywords — click to add"}
+                        : "Related keywords — click to select, then press Add keywords"}
                     </span>
                     <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
                       {visibleSuggestions.map((kw) => (
@@ -1015,19 +1094,35 @@ function AddKeywordsModal({
                 {error}
               </div>
             )}
-            <div className="modal-f">
-              {newChecks > 0 && (
-                <CreditCost action={firstCheckAction} units={newChecks} className="mr-auto" />
-              )}
-              <button type="button" className="btn" onClick={onClose}>Cancel</button>
-              <button
-                type="submit"
-                className="btn primary"
-                disabled={loading || selectedEngines.length === 0}
-              >
-                {loading ? "Adding…" : "Add keywords"}
-              </button>
-            </div>
+            {confirmClose ? (
+              <div className="modal-f" role="alert" style={{ flexWrap: "wrap" }}>
+                <span className="tiny" style={{ marginRight: "auto", color: "var(--warn, #d97706)", fontWeight: 500, lineHeight: 1.45 }}>
+                  {kwCount} selected but not added yet.
+                </span>
+                <button type="button" className="btn" onClick={discardAndClose}>Discard</button>
+                <button type="button" className="btn" onClick={onClose} title="They'll be here next time you open Add keywords">
+                  Keep as draft
+                </button>
+                <button type="submit" className="btn primary" disabled={loading || selectedEngines.length === 0}>
+                  Add {kwCount}
+                </button>
+              </div>
+            ) : (
+              <div className="modal-f">
+                {newChecks > 0 && (
+                  <CreditCost action={firstCheckAction} units={newChecks} className="mr-auto" />
+                )}
+                <button type="button" className="btn" onClick={requestClose}>Cancel</button>
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={loading || selectedEngines.length === 0}
+                  aria-busy={loading}
+                >
+                  {loading ? `Adding ${kwCount}…` : n > 0 ? `Add ${kwCount}` : "Add keywords"}
+                </button>
+              </div>
+            )}
             <CreditCostConfirm
               action={firstCheckAction}
               units={newChecks}
@@ -4205,7 +4300,11 @@ function CompetitorsCard({
     try {
       await api.post(`/api/projects/${projectId}/competitors`, { domain })
       await load()
-    } catch { /* ignore */ } finally { setBusy(false) }
+      toast.success(`Now tracking ${domain} as a competitor.`)
+    } catch (err) {
+      // Was silent: a refused domain looked like a button that did nothing.
+      toast.error(err instanceof ApiError ? err.message : `Couldn't add ${domain} — please try again.`)
+    } finally { setBusy(false) }
   })
   const remove = guard(async (id: string) => {
     if (busy) return
@@ -4213,7 +4312,9 @@ function CompetitorsCard({
     try {
       await api.delete(`/api/projects/${projectId}/competitors/${id}`)
       await load()
-    } catch { /* ignore */ } finally { setBusy(false) }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't remove that competitor — please try again.")
+    } finally { setBusy(false) }
   })
 
   // Only offer suggestions not already tracked.

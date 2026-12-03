@@ -6,11 +6,14 @@ import { useTranslations } from "next-intl"
 import { Link, useRouter } from "@/i18n/navigation"
 import { LanguageSwitcher } from "@/components/language-switcher"
 import { useAuth } from "@/lib/auth"
+import { useSignedOutOnly } from "@/hooks/use-signed-out-only"
+import { AuthPageLoader } from "@/components/auth-page-loader"
 import { useGoogleLogin } from "@react-oauth/google"
 import { facebookLogin, isFacebookConfigured } from "@/lib/facebook"
 import { isGithubConfigured, startGithubLogin } from "@/lib/github"
 import gsap from "gsap"
 import Image from "next/image"
+import { capturePendingFromUrl } from "@/lib/pendingDomain"
 
 export default function LoginPage() {
   return (
@@ -46,15 +49,17 @@ function LoginForm() {
   const [facebookLoading, setFacebookLoading] = useState(false)
   const [error, setError] = useState("")
   const router = useRouter()
-  const { user, loading: authLoading, login, loginWithGoogle, loginWithFacebook } = useAuth()
+  const { login, loginWithGoogle, loginWithFacebook } = useAuth()
   const facebookEnabled = isFacebookConfigured()
   const githubEnabled = isGithubConfigured()
 
-  useEffect(() => {
-    if (!authLoading && user) {
-      router.push(nextPath)
-    }
-  }, [user, authLoading, router, nextPath])
+  // Already signed in: never flash the form — wait for the session check,
+  // then go on once (hooks/use-signed-out-only.ts).
+  const { showForm } = useSignedOutOnly(nextPath)
+
+  // The marketing checker's "Log in" links carry the keyword / site too; keep
+  // them for the projects page, the same way the signup page does.
+  useEffect(() => { capturePendingFromUrl(searchParams) }, [searchParams])
 
   const googleLogin = useGoogleLogin({
     scope: "openid email profile",
@@ -137,7 +142,7 @@ function LoginForm() {
       }
     })
     return () => ctx.revert()
-  }, [])
+  }, [showForm])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -152,6 +157,8 @@ function LoginForm() {
       setLoading(false)
     }
   }
+
+  if (!showForm) return <AuthPageLoader />
 
   return (
     <main className="min-h-screen bg-white text-slate-900 grid lg:grid-cols-2">

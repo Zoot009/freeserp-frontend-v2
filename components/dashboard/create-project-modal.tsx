@@ -18,8 +18,12 @@ import { useAuth } from "@/lib/auth"
 import { usePaidAccess } from "@/hooks/use-paid-access"
 import { api, ApiError } from "@/lib/api"
 import { Icon } from "./icons"
-import { normalizeDomain, projectNameFor, type PendingKeyword } from "@/lib/pendingDomain"
+import { keywordItems, normalizeDomain, projectNameFor, type PendingKeyword } from "@/lib/pendingDomain"
 import { useRouter } from "@/i18n/navigation"
+import { Loader2 } from "lucide-react"
+import { track } from "@/lib/analytics"
+
+const REQUIRED_MARK = <span aria-hidden style={{ color: "var(--neg)" }}> *</span>
 
 // 402s that mean "this plan won't allow another project" — as opposed to a bad
 // domain or a duplicate, which the form can still fix in place.
@@ -82,7 +86,11 @@ export function CreateProjectModal<T>({
   // locales — no new keys, so this ships translated rather than English-only.
   const t = useTranslations("dashProjects")
   const [raw, setRaw] = useState(initialDomain ?? "")
-  const [keyword, setKeyword] = useState(initialKeyword?.keyword ?? "")
+  // One keyword per line. Several only ever arrive from a marketing link; a
+  // single one keeps the plain one-line field.
+  const [keyword, setKeyword] = useState(initialKeyword?.keywords.join("\n") ?? "")
+  const multiKeyword = (initialKeyword?.keywords.length ?? 0) > 1
+  const keywordList = [...new Set(keyword.split("\n").map((k) => k.trim()).filter(Boolean))]
   /**
    * Whether to read the site and suggest starter keywords.
    *
@@ -99,9 +107,16 @@ export function CreateProjectModal<T>({
   const aiLocked = usePaidAccess(user?.id).paid === false
   const wantsAi = autoKeywords && !aiLocked && !firstCheck
   const [loading, setLoading] = useState(false)
+  // Synchronous twin of `loading`: two clicks inside one render would both see
+  // loading === false and create the project twice.
+  const submittingRef = useRef(false)
+  /** API / network failures — shown in the box above the buttons. */
   const [error, setError] = useState("")
+  /** What is wrong with each field — shown under that field. */
+  const [fieldErrors, setFieldErrors] = useState<{ domain?: string; keyword?: string }>({})
   const router = useRouter()
   const inputRef = useRef<HTMLInputElement>(null)
+  const keywordRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const { rates } = useCreditRates()
   // "Find them for me" is the keyword run AND the first check of every keyword
   // it tracks. Quoting only the run said 8 credits for something that can
@@ -112,6 +127,9 @@ export function CreateProjectModal<T>({
 
   useEffect(() => {
     inputRef.current?.focus()
+    // Funnel: the form was opened (prefilled = carried in from the marketing site).
+    track("project_creation_started", { prefilled: !!initialDomain, firstCheck })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -129,25 +147,30 @@ export function CreateProjectModal<T>({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!domain) {
-      // The button used to just be `disabled` here, so clicking it with an
-      // empty/invalid field did nothing at all — no message, no shake,
-      // nothing to explain why "Create project" wasn't working. Surface the
-      // same error box the API-failure path already uses instead.
-      setError(t("domainRequiredError"))
-      inputRef.current?.focus()
-      return
+    if (submittingRef.current) return
+    // Said next to the field that needs fixing, never by a silently dead
+    // button. What they typed stays in place either way.
+    const errs = {
+      domain: !raw.trim() ? t("domainRequiredError") : !domain ? t("domainInvalidError") : undefined,
+      keyword: firstCheck && !keywordList.length ? t("keywordRequiredError") : undefined,
     }
-    if (firstCheck && !keyword.trim()) {
-      setError(t("keywordRequiredError"))
+    setFieldErrors(errs)
+    if (errs.domain || errs.keyword) {
+      track("project_creation_failed", {
+        reason: !raw.trim() ? "missing_domain" : !domain ? "invalid_domain" : "missing_keyword",
+      })
+      ;(errs.domain ? inputRef.current : keywordRef.current)?.focus()
       return
     }
     setError("")
+    submittingRef.current = true
     setLoading(true)
     try {
       // The first check on a project they already have: track the keyword there.
       if (existingProjectId) {
-        await api.post(`/api/projects/${existingProjectId}/keywords`, { keywords: [keyword.trim()] })
+        await api.post(`/api/projects/${existingProjectId}/keywords`, {
+          keywords: initialKeyword ? keywordItems(initialKeyword, keywordList) : keywordList,
+        })
         router.push(`/dashboard/project/${existingProjectId}/keywords`)
         onClose()
         return
@@ -191,15 +214,14 @@ export function CreateProjectModal<T>({
        * that is not.
        */
       const id = (created as { id?: string } | null)?.id
-      // The checker's keyword, tracked in its own country and device. Its first
-      // check is the spend "Track this keyword free" asked for. A failure here
-      // still leaves the project, so the user adds the keyword by hand.
-      const kw = keyword.trim()
+      // The checker's keywords, tracked in their own country and device. Their
+      // first check is the spend "Track this keyword free" asked for. A failure
+      // here still leaves the project, so the user adds the keywords by hand.
       const trackedKeyword =
-        !!id && (!!initialKeyword || firstCheck) && !!kw &&
+        !!id && (!!initialKeyword || firstCheck) && keywordList.length > 0 &&
         (await api
           .post(`/api/projects/${id}/keywords`, {
-            keywords: [initialKeyword ? { keyword: kw, location: initialKeyword.location, device: initialKeyword.device } : kw],
+            keywords: initialKeyword ? keywordItems(initialKeyword, keywordList) : keywordList,
           })
           .then(() => true, () => false))
       onCreated(created, { trackedKeyword })
@@ -208,12 +230,26 @@ export function CreateProjectModal<T>({
       // (the Overview), with no sign of where the project went.
       if (id) router.push(`/dashboard/project/${id}/keywords`)
     } catch (err: unknown) {
+      track("project_creation_failed", { reason: err instanceof ApiError ? err.code : "unknown" })
       if (onPlanLimit && err instanceof ApiError && PLAN_LIMIT_CODES.has(err.code)) {
         onPlanLimit(err.code)
         return
       }
-      setError(err instanceof Error ? err.message : t("createError"))
+      // The server re-validates the domain; if it disagrees with the check
+      // above, say so on the field rather than as "Validation failed".
+      const fieldErrs = err instanceof ApiError && err.code === "validation_error"
+        ? (err.details as { fieldErrors?: Record<string, unknown> } | undefined)?.fieldErrors
+        : undefined
+      if (fieldErrs?.domain) {
+        setFieldErrors({ domain: t("domainInvalidError") })
+        inputRef.current?.focus()
+      } else {
+        // ApiError messages are written for people (duplicate project, daily
+        // cap…); anything else is a network failure with a technical message.
+        setError(err instanceof ApiError ? err.message : t("createError"))
+      }
     } finally {
+      submittingRef.current = false
       setLoading(false)
     }
   }
@@ -247,44 +283,72 @@ export function CreateProjectModal<T>({
           </div>
           <form onSubmit={handleSubmit}>
             <div className="modal-b" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div className="tiny muted" style={{ marginBottom: -6 }}>{t("requiredNote")}</div>
               <div className="field">
-                <label htmlFor="cp-domain">{t("domainLabel")}</label>
+                <label htmlFor="cp-domain">{t("domainLabel")}{REQUIRED_MARK}</label>
                 <input
                   id="cp-domain"
                   ref={inputRef}
                   className="input lg"
                   type="text"
                   autoComplete="url"
+                  inputMode="url"
                   placeholder={t("domainPlaceholder")}
                   value={raw}
-                  readOnly={!!existingProjectId}
-                  onChange={(e) => setRaw(e.target.value)}
+                  readOnly={!!existingProjectId || loading}
+                  aria-required
+                  aria-invalid={!!fieldErrors.domain}
+                  aria-describedby="cp-domain-msg"
+                  onChange={(e) => {
+                    setRaw(e.target.value)
+                    // Clear the error the moment it is fixed, not on next submit.
+                    if (fieldErrors.domain && normalizeDomain(e.target.value)) setFieldErrors((f) => ({ ...f, domain: undefined }))
+                  }}
+                  // A typo is flagged on leaving the field, before they hunt for
+                  // why the button "does nothing".
+                  onBlur={() => { if (raw.trim() && !domain) setFieldErrors((f) => ({ ...f, domain: t("domainInvalidError") })) }}
                 />
-                {/* The derived name, shown rather than asked for: it confirms
-                    what was understood from a pasted URL before anything is
-                    created. Falls back to the format hint while the input is
-                    not yet a usable domain. */}
-                {name ? (
-                  <span className="tiny muted">
-                    {t("projectNameLabel")}:{" "}
+                {/* Error, else the normalised host that will actually be
+                    tracked (confirms what was understood from a pasted URL),
+                    else the format examples. */}
+                {fieldErrors.domain ? (
+                  <span id="cp-domain-msg" className="err" role="alert">{fieldErrors.domain}</span>
+                ) : domain ? (
+                  <span id="cp-domain-msg" className="tiny muted">
+                    {t("domainTrackedAs")}{" "}
+                    <span style={{ color: "var(--text)" }}>{domain}</span> · {t("projectNameLabel")}:{" "}
                     <span style={{ color: "var(--text)" }}>{name}</span>
                   </span>
                 ) : (
-                  <span className="tiny muted">{t("domainHint")}</span>
+                  <span id="cp-domain-msg" className="tiny muted">{t("domainHint")}</span>
                 )}
               </div>
               {(initialKeyword || firstCheck) && (
                 <div className="field">
-                  <label htmlFor="cp-keyword">{t("firstKeywordLabel")}</label>
-                  <input
-                    id="cp-keyword"
-                    className="input lg"
-                    type="text"
-                    placeholder={t("firstCheckKeywordPlaceholder")}
-                    value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
-                  />
-                  {initialKeyword && (
+                  <label htmlFor="cp-keyword">
+                    {multiKeyword ? t("keywordsToTrackLabel") : t("firstKeywordLabel")}
+                    {firstCheck && REQUIRED_MARK}
+                  </label>
+                  {(() => {
+                    const props = {
+                      id: "cp-keyword",
+                      ref: keywordRef,
+                      className: "input lg",
+                      value: keyword,
+                      readOnly: loading,
+                      "aria-required": firstCheck,
+                      "aria-invalid": !!fieldErrors.keyword,
+                      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                        setKeyword(e.target.value)
+                        if (e.target.value.trim()) setFieldErrors((f) => ({ ...f, keyword: undefined }))
+                      },
+                    }
+                    return multiKeyword
+                      ? <textarea {...props} rows={Math.min(initialKeyword!.keywords.length, 6)} style={{ height: "auto", resize: "vertical" }} />
+                      : <input {...props} type="text" placeholder={t("firstCheckKeywordPlaceholder")} />
+                  })()}
+                  {fieldErrors.keyword && <span className="err" role="alert">{fieldErrors.keyword}</span>}
+                  {initialKeyword && !fieldErrors.keyword && (
                     <span className="tiny muted">
                       {t("firstKeywordHint", {
                         country: initialKeyword.location.toUpperCase(),
@@ -380,7 +444,8 @@ export function CreateProjectModal<T>({
               <button type="button" className="btn" onClick={onClose}>
                 {t("cancel")}
               </button>
-              <button type="submit" className="btn primary" disabled={loading}>
+              <button type="submit" className="btn primary" disabled={loading} aria-busy={loading}>
+                {loading && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
                 {loading ? t("creating") : firstCheck ? t("startRankingCheck") : t("createProject")}
               </button>
             </div>

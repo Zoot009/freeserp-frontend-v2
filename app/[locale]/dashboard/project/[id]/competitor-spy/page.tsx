@@ -270,6 +270,7 @@ function AddCompetitorModal({
                   autoFocus={!locked}
                   className="input"
                   placeholder="example.com"
+                  required
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
                   disabled={locked}
@@ -361,7 +362,7 @@ function AddCompetitorModal({
                     />
                   )}
                   <button type="button" className="btn" onClick={onClose}>Cancel</button>
-                  <button type="submit" className="btn primary" disabled={submitting || !domain.trim()}>
+                  <button type="submit" className="btn primary" disabled={submitting}>
                     {submitting ? "Adding…" : "Add competitor"}
                   </button>
                 </>

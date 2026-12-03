@@ -268,6 +268,19 @@ export function formatPrice(cents: number | null, currency = "USD"): string {
   }
 }
 
+/**
+ * The cheapest monthly plan on the live rate card, e.g. "$9", for "Paid plans
+ * from $9/month". Annual and legacy (plan:credits-*) tiers are left out: a
+ * yearly price per month is not what "/month" promises. Null until rates load,
+ * so a caller drops the price rather than guessing one.
+ */
+export function startingMonthlyPrice(rates: Pick<CreditRateCard, "plans"> | null): string | null {
+  const monthly = (rates?.plans ?? []).filter((p) => p.key.endsWith("-monthly") && p.priceCents != null)
+  if (!monthly.length) return null
+  const cheapest = monthly.reduce((a, b) => (b.priceCents! < a.priceCents! ? b : a))
+  return formatPrice(cheapest.priceCents, cheapest.currency)
+}
+
 // ── Quoting an action before it runs ──────────────────────────────────────
 //
 // Mirrors creditsFor() in the backend's credits/catalog.ts EXACTLY: round the

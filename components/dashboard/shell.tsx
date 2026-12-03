@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth"
 import { useTheme } from "@/components/theme-provider"
 import { api, ApiError } from "@/lib/api"
 import { toast } from "sonner"
+import { trackOnce } from "@/lib/analytics"
 import { AppSidebar } from "@/components/dashboard/app-sidebar"
 import { DashboardBreadcrumb } from "@/components/dashboard/breadcrumbs"
 import { NotificationBell } from "@/components/dashboard/notification-bell"
@@ -54,6 +55,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (loading || !user?.emailVerified || !user?.occupationRole) return
+    // Funnel: past signup, verification and onboarding — the app itself.
+    trackOnce("dashboard_reached")
     api
       .get<{ id: string }[]>("/api/projects")
       .then((list) => setHasWebsite((list?.length ?? 0) > 0))

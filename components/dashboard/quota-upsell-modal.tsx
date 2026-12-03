@@ -18,6 +18,7 @@ import { api, ApiError } from "@/lib/api"
 import { fetchBillingConfig } from "@/lib/billing-config"
 import { useCredits, formatCredits, BUY_CREDITS_HREF } from "@/lib/credits"
 import { Icon } from "@/components/dashboard/icons"
+import { track } from "@/lib/analytics"
 
 interface QuotaEventDetail {
   code?: string
@@ -309,13 +310,13 @@ export function QuotaUpsellModal() {
                 <button type="button" className="btn" onClick={close}>
                   {t("notNow")}
                 </button>
-                <Link href={BUY_CREDITS_HREF} onClick={close}>
+                <Link href={BUY_CREDITS_HREF} target="_blank" rel="noopener" onClick={() => { track("upgrade_cta_clicked", { placement: "quota_modal", code }); close() }}>
                   <button type="button" className="btn primary">{t("buyCredits")}</button>
                 </Link>
               </>
             ) : isFreeDailyLimit ? (
               <>
-                <Link href={BUY_CREDITS_HREF} onClick={close}>
+                <Link href={BUY_CREDITS_HREF} target="_blank" rel="noopener" onClick={() => { track("upgrade_cta_clicked", { placement: "quota_modal", code }); close() }}>
                   <button type="button" className="btn">{t("buyCredits")}</button>
                 </Link>
                 <button type="button" className="btn primary" onClick={close}>
@@ -328,7 +329,7 @@ export function QuotaUpsellModal() {
               // a secondary, so this is still an upsell surface without being a
               // paywall.
               <>
-                <Link href="/pricing?clicked-buy-button" onClick={close}>
+                <Link href="/pricing?clicked-buy-button" target="_blank" rel="noopener" onClick={() => { track("upgrade_cta_clicked", { placement: "quota_modal", code }); close() }}>
                   <button type="button" className="btn">{t("seePlans")}</button>
                 </Link>
                 <button type="button" className="btn primary" onClick={close}>
@@ -345,7 +346,7 @@ export function QuotaUpsellModal() {
                     {busy ? t("working") : t("upgradeCta", { checks: nextTier * checksPerDay })}
                   </button>
                 ) : (
-                  <Link href="/pricing?clicked-buy-button" onClick={close}>
+                  <Link href="/pricing?clicked-buy-button" target="_blank" rel="noopener" onClick={() => { track("upgrade_cta_clicked", { placement: "quota_modal", code }); close() }}>
                     <button type="button" className="btn primary">{t("subscribeCta")}</button>
                   </Link>
                 )}

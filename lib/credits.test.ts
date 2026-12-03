@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { skippedCheckMessage, quoteCredits, quotePromptRuns, rankCheckAction, type CreditRateCard } from "./credits"
+import { skippedCheckMessage, startingMonthlyPrice, quoteCredits, quotePromptRuns, rankCheckAction, type CreditRateCard } from "./credits"
 
 /**
  * The quoted price and the charged price come from the same rate row, so they
@@ -96,5 +96,27 @@ describe("skippedCheckMessage", () => {
     expect(skippedCheckMessage("free_daily_quota_exhausted")).toBe("addedCheckWaitsDaily")
     expect(skippedCheckMessage("daily_quota_exhausted")).toBe("addedCheckWaitsDaily")
     expect(skippedCheckMessage("error")).toBe("addedCheckNotRun")
+  })
+})
+
+// "Paid plans from $X/month" on locked tools: the cheapest MONTHLY plan only —
+// an annual Lite at $12/yr or a legacy tier must not undercut the real price.
+describe("startingMonthlyPrice", () => {
+  const plan = (key: string, priceCents: number | null) => ({ key, credits: 1, priceCents, currency: "USD" })
+  it("picks the cheapest monthly plan, skipping annual and legacy tiers", () => {
+    expect(
+      startingMonthlyPrice({
+        plans: [
+          plan("plan:pro-monthly", 4900),
+          plan("plan:lite-annual", 1200),
+          plan("plan:credits-19", 1900),
+          plan("plan:starter-monthly", 900),
+        ],
+      }),
+    ).toBe("$9")
+  })
+  it("says nothing rather than guessing", () => {
+    expect(startingMonthlyPrice(null)).toBeNull()
+    expect(startingMonthlyPrice({ plans: [plan("plan:lite-annual", 1200), plan("plan:x-monthly", null)] })).toBeNull()
   })
 })

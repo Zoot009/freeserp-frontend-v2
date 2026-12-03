@@ -4,7 +4,7 @@ import { captureReferral } from "@/lib/referral"
 import { useEffect, useRef, useState } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
 import { hasAnyUtm, readUtm, recordTouch, type Utm } from "@/lib/utm"
-import { track, flushPageEngagement, markPage, initHeatmap, keywordFromQuery } from "@/lib/analytics"
+import { track, flushPageEngagement, markPage, initHeatmap, initInteractionTracking, keywordFromQuery } from "@/lib/analytics"
 
 // Marks that this browser session's entry touch has been recorded, so the
 // direct/organic origin (referrer + landing path) is logged once per session
@@ -124,6 +124,8 @@ export function UtmCapture() {
   // Register the click-heatmap listener once (the handler re-checks consent).
   useEffect(() => {
     initHeatmap()
+    // Failed requests, error messages, dead and repeated clicks (lib/analytics).
+    initInteractionTracking()
   }, [])
 
   // Behavioural page-view tracking, deduped on consecutive identical paths. track()

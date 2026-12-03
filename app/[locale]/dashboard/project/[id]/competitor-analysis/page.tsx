@@ -318,6 +318,14 @@ function CompetitorAnalysisContent() {
           </button>
           {/* The price, beside the button that spends it. */}
           <CreditCost action={CREDIT_ACTION_KEYS.competitorAnalysis} className="mt-2 w-full justify-end" />
+          {/* Why the button is greyed out, said beside it rather than left to guesswork. */}
+          {!isAnalyzing && !quotaBlocked && selectedSerpUrls.size !== 3 && (
+            <p className="tiny muted" style={{ marginTop: 6, textAlign: "right" }} aria-live="polite">
+              {serpCompetitors.length === 0
+                ? "Find competitors from the search results first, then pick 3 to compare."
+                : `Pick exactly 3 competitors to compare — ${selectedSerpUrls.size} of 3 selected.`}
+            </p>
+          )}
         </div>
       </div>
 

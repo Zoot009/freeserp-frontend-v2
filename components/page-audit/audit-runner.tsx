@@ -538,6 +538,7 @@ export function AuditRunner({
           }}
         >
           <Input
+            required
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder={copy.placeholder}
@@ -545,7 +546,7 @@ export function AuditRunner({
             inputMode="url"
             autoComplete="url"
           />
-          <Button type="submit" disabled={starting || atCapacity || !url.trim()} className="gap-1.5">
+          <Button type="submit" disabled={starting || atCapacity} className="gap-1.5">
             {starting ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
             {starting ? "Starting…" : copy.submit}
           </Button>

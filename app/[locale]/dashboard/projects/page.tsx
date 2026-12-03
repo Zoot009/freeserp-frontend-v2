@@ -15,10 +15,11 @@ import { Favicon } from "@/components/favicon"
 import { displayDomain } from "@/lib/utils"
 import { trackEvent, trackMilestone, trackOpenAiConversion } from "@/lib/track"
 import {
-  clearPendingDomain,
-  clearPendingKeyword,
+  clearPendingHandoff,
+  keywordItems,
   readPendingDomain,
   readPendingKeyword,
+  toPendingKeyword,
   type PendingKeyword,
 } from "@/lib/pendingDomain"
 import { ToolContext } from "@/components/dashboard/tool-context"
@@ -490,47 +491,53 @@ export default function ProjectsPage() {
     const wantsCreate = new URLSearchParams(window.location.search).get("create") === "1"
     if (wantsCreate) router.replace("/dashboard/projects")
 
+    // Not cleared here: the cookies stay until the form is submitted or
+    // dismissed (onClose / onCreated below), so refreshing on the form brings
+    // it back filled in, while a form they dismiss is not forced on them again.
     const domain = readPendingDomain()
     const tracked = readPendingKeyword()
-    // Read once: a form they dismiss is not forced on them at every page load.
-    clearPendingDomain()
-    clearPendingKeyword()
 
-    // Already a project for that domain: track the keyword there instead.
+    // Already a project for that domain: track the keywords there instead.
     const existing = domain && projects.find((p) => p.domain?.toLowerCase().replace(/^www\./, "") === domain)
     if (existing) {
+      clearPendingHandoff()
       if (tracked) {
         void api
-          .post(`/api/projects/${existing.id}/keywords`, { keywords: [tracked] })
+          .post(`/api/projects/${existing.id}/keywords`, { keywords: keywordItems(tracked) })
           .then(() => router.push(`/dashboard/project/${existing.id}/keywords`), () => undefined)
       }
       return
     }
 
-    if (!wantsCreate && !domain) return
+    if (!wantsCreate && !domain && !tracked) return
     // The account's saved site / keyword (for an email opened on another device,
     // or days later, where there is no cookie) and whether it has completed a
     // check yet. Whatever is missing is simply a field left to fill in.
     void api
-      .get<{ domain: string | null; keyword: PendingKeyword | null; firstCheckDone?: boolean }>("/api/me/signup-intent")
+      .get<{ domain: string | null; keyword: unknown; firstCheckDone?: boolean }>("/api/me/signup-intent")
       .then((r) => r, () => null)
       .then((r) => {
+        const saved = toPendingKeyword(r?.keyword)
         const firstCheck = r?.firstCheckDone === false
         // No completed check but a project already: run the first check on it
         // rather than asking for another project (or a plan to fit one).
         const own = firstCheck ? projects[0] : undefined
         if (own) {
-          setPrefill({ domain: own.domain ?? null, keyword: tracked ?? r?.keyword ?? null, firstCheck, projectId: own.id })
+          setPrefill({ domain: own.domain ?? null, keyword: tracked ?? saved, firstCheck, projectId: own.id })
           setShowAddProject(true)
           return
         }
+        // Keywords with no site, on an account that already has projects:
+        // there is no telling which project they belong to, and offering a new
+        // project (or a plan to fit one) would be the wrong question.
+        if (!wantsCreate && !domain && projects.length > 0) { clearPendingHandoff(); return }
         const fromAccount = !domain && projects.length === 0
         setPrefill({
           domain: domain ?? (fromAccount ? r?.domain ?? null : null),
-          keyword: tracked ?? (fromAccount ? r?.keyword ?? null : null),
+          keyword: tracked ?? (fromAccount ? saved : null),
           firstCheck,
         })
-        if (usage.plan === "free" && projects.length >= projectLimit) setShowUpgrade(true)
+        if (usage.plan === "free" && projects.length >= projectLimit) { clearPendingHandoff(); setShowUpgrade(true) }
         else setShowAddProject(true)
       })
   }, [projectsLoading, usage, projects, projectLimit, router])
@@ -572,7 +579,7 @@ export default function ProjectsPage() {
           initialKeyword={prefill?.keyword}
           firstCheck={prefill?.firstCheck}
           existingProjectId={prefill?.projectId}
-          onClose={() => { setShowAddProject(false); setPrefill(null) }}
+          onClose={() => { clearPendingHandoff(); setShowAddProject(false); setPrefill(null) }}
           // The cap check above runs on a usage snapshot that can be stale (a
           // second tab, or a plan change). When the server refuses anyway, close
           // the form — its 402 already fired `billing:quota`, so the global
@@ -586,6 +593,7 @@ export default function ProjectsPage() {
             // it here (a brand-new project tracks nothing yet) so the cards and
             // table can read it — same fallback the pending-domain flow uses.
             setProjects((prev) => [{ ...p, _count: p._count ?? { keywords: 0 } }, ...prev])
+            clearPendingHandoff()
             setShowAddProject(false)
             // First-ever project for this account → GTM conversion. Deduped
             // server-side, so it fires once per account and never again if the
