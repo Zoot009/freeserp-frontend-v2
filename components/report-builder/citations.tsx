@@ -27,9 +27,11 @@ const COUNT = 3
 const same = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()
 const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name)
 
-/** The listing's category (or another of its categories) among the directories' types. */
+/** The listing's category (or another of its categories) among the directories' types, else Google's own: the API creates new types. */
 const categoryFor = (o: Options, b: Business) =>
-  [b.category, ...b.additionalCategories].map((c) => o.categories.find((x) => same(x.name, c) || same(x.slug, c?.replace(/\s+/g, "-")))).find(Boolean)?.slug ?? ""
+  [b.category, ...b.additionalCategories].map((c) => o.categories.find((x) => same(x.name, c) || same(x.slug, c?.replace(/\s+/g, "-")))).find(Boolean)?.name ??
+  b.category?.slice(0, 60) ??
+  ""
 
 /** The directories' cities in the listing's country: all of them when it has none there. */
 function citiesFor(o: Options, b: Business) {
@@ -176,8 +178,8 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
       <div>
         <div className="font-semibold">Create the {COUNT} citations</div>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Filled in from the business&apos;s Google listing, with its map pin and opening hours. Add the owner&apos;s name and email: the directories need
-          them. The business goes live straight away, with no review.
+          Filled in from the business&apos;s Google listing, with its map pin and opening hours. Pick a category or type your own. The business goes
+          live straight away, with no review.
         </p>
       </div>
       {state?.state === "failed" && (
@@ -200,17 +202,22 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
         {field("address", { required: true })}
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted-foreground">Category on the directories</span>
-          <select className={`${input} cursor-pointer`} value={f.category} onChange={set("category")} required disabled={!opts}>
-            <option value="">{opts ? `Choose one${b.category ? ` (Google: ${b.category})` : ""}` : "Loading…"}</option>
+          <input
+            className={input}
+            value={f.category}
+            onChange={set("category")}
+            list="citation-categories"
+            required
+            minLength={2}
+            maxLength={60}
+            placeholder={`Pick one or type your own${b.category ? ` (Google: ${b.category})` : ""}`}
+          />
+          <datalist id="citation-categories">
             {opts?.categories
               .slice()
               .sort(byName)
-              .map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-          </select>
+              .map((c) => <option key={c.slug} value={c.name} />)}
+          </datalist>
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted-foreground">City on the directories</span>
@@ -224,8 +231,8 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
             ))}
           </select>
         </label>
-        {field("contact_name", { required: true, placeholder: "The owner's full name" })}
-        {field("email", { required: true, type: "email", placeholder: "owner@business.com" })}
+        {field("contact_name", { placeholder: "The owner's full name" })}
+        {field("email", { type: "email", placeholder: "owner@business.com" })}
         {field("phone")}
         {field("website")}
         <label className="block sm:col-span-2">
