@@ -9,6 +9,7 @@ import { useTheme } from "@/components/theme-provider"
 import { api, ApiError } from "@/lib/api"
 import { toast } from "sonner"
 import { trackOnce } from "@/lib/analytics"
+import { trackMilestone } from "@/lib/track"
 import { AppSidebar } from "@/components/dashboard/app-sidebar"
 import { DashboardBreadcrumb } from "@/components/dashboard/breadcrumbs"
 import { NotificationBell } from "@/components/dashboard/notification-bell"
@@ -113,6 +114,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setAdding(true)
     try {
       const p = await api.post<{ id?: string }>("/api/projects", { name: domain, domain })
+      void trackMilestone("first-project-created")
       setHasWebsite(true); setShowAdd(false); setWebsite("")
       toast.success(`Tracking ${domain}`)
       if (p?.id) router.push(`/dashboard`)

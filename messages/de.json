@@ -2196,6 +2196,22 @@
     "copied": "Kopiert",
     "stats": "{rewarded} belohnt · {pending} warten auf eine erste Zahlung · {remaining} Belohnungen dieses Jahr übrig"
   },
+  "bonusClaim": {
+    "title": "Bonus-Credits",
+    "claiming": "Deine Credits werden hinzugefügt…",
+    "added": "{credits} Credits hinzugefügt, {days} Tage gültig.",
+    "addedNoExpiry": "{credits} Credits hinzugefügt.",
+    "redirecting": "Du wirst weitergeleitet…",
+    "continue": "Weiter",
+    "invalid": "Dieser Bonus-Link ist ungültig.",
+    "expired": "Dieser Bonus-Link ist abgelaufen.",
+    "refusedTopup": "Bonus-Credits gibt es nur für kostenlose Konten. Du kannst Credits unter Abrechnung aufladen.",
+    "refusedUpgrade": "Du hast bereits einen Bonus genutzt. Upgrade deinen Plan, um weiterzumachen.",
+    "refusedLater": "Dieser Bonus ist gerade nicht verfügbar.",
+    "refused": "Dieses Konto kann keine Bonus-Credits erhalten.",
+    "error": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+    "toDashboard": "Zum Dashboard"
+  },
   "unsubscribe": {
     "title": "Marketing-E-Mails abbestellen",
     "loading": "Einstellungen werden geprüft…",

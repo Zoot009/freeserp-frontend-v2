@@ -78,6 +78,8 @@ type Keyword = {
   /** When a rank check last completed. Distinguishes "checked, ranks past 100"
    *  from "never checked" — the two look identical on `position: null`. */
   checkedAt?: string | null
+  /** How deep the latest check really read; a miss is "not in top N". */
+  depthSearched?: number | null
   /** Most recent COMPLETED competitor analysis. Present → the Rank action opens
    *  that report instead of starting a fresh (paid) run. */
   latestAnalysisId?: string | null
@@ -485,6 +487,7 @@ export default function SeoDashboardPage() {
       visibility: kwVis(k),
       volume: k.searchVolume,
       checked: !!k.checkedAt,
+      depth: k.depthSearched ?? null,
       latestAnalysisId: k.latestAnalysisId ?? null,
       // Same gate the keywords page applies to its "Rank #100+ → #1" button: a
       // keyword still being checked has no rank yet, so offering to take it "to

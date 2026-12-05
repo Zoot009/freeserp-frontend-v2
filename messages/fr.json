@@ -2196,6 +2196,22 @@
     "copied": "Copié",
     "stats": "{rewarded} récompensés · {pending} en attente d'un premier paiement · {remaining} récompenses restantes cette année"
   },
+  "bonusClaim": {
+    "title": "Crédits bonus",
+    "claiming": "Ajout de vos crédits…",
+    "added": "{credits} crédits ajoutés, valables {days} jours.",
+    "addedNoExpiry": "{credits} crédits ajoutés.",
+    "redirecting": "Redirection en cours…",
+    "continue": "Continuer",
+    "invalid": "Ce lien de bonus n'est pas valide.",
+    "expired": "Ce lien de bonus a expiré.",
+    "refusedTopup": "Les crédits bonus sont réservés aux comptes gratuits. Vous pouvez recharger des crédits depuis Facturation.",
+    "refusedUpgrade": "Vous avez déjà utilisé un bonus. Passez à une offre supérieure pour continuer.",
+    "refusedLater": "Ce bonus n'est pas disponible pour le moment.",
+    "refused": "Ce compte ne peut pas recevoir de crédits bonus.",
+    "error": "Une erreur est survenue. Veuillez réessayer.",
+    "toDashboard": "Aller au tableau de bord"
+  },
   "unsubscribe": {
     "title": "Se désabonner des e-mails marketing",
     "loading": "Vérification de vos préférences…",

@@ -87,6 +87,8 @@ const nextConfig = {
       ...withLocales('/projects', '/dashboard/projects'),
       ...withLocales('/billing', '/dashboard/billing'),
       ...withLocales('/dashboard/rank-tracker', '/dashboard/projects'),
+      // A project's own page is its keyword table; the bare project URL 404'd.
+      ...withLocales('/dashboard/project/:id', '/dashboard/project/:id/keywords'),
 
       // Case-study pages moved to the marketing site; links shared from the app host keep working.
       {

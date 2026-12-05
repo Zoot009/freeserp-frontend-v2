@@ -83,6 +83,8 @@ export type TopKeyword = {
    *  between "ranks past #100" and "not checked yet" — see PosCell in
    *  components/dashboard/primitives.tsx, which draws the same distinction. */
   checked?: boolean
+  /** How deep the latest check read (Google often returns fewer than 100). */
+  depth?: number | null
   volume?: number | null
   /** Existing competitor-analysis report, if one has completed. */
   latestAnalysisId?: string | null
@@ -367,7 +369,7 @@ function KeywordTabs({ projectId, keywords }: { projectId: string; keywords: Top
                 <span className={cn("text-right tabular-nums", k.position == null && "text-muted-foreground")}>
                   {/* "100+" only when a check actually completed — the rule
                       PosCell uses. A never-checked keyword is "—". */}
-                  {k.position ?? (k.checked ? "100+" : "—")}
+                  {k.position ?? (k.checked ? `${k.depth ?? 100}+` : "—")}
                   {k.delta != null && k.delta !== 0 && (
                     <span
                       className={cn(

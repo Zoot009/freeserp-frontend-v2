@@ -364,7 +364,7 @@ function LoginForm() {
 
               {/* Passwordless option */}
               <p className="field-row text-center text-sm text-slate-500">
-                <Link href="/otp-login" className="font-medium text-blue-600 hover:text-blue-700">
+                <Link href={`/otp-login?next=${encodeURIComponent(nextPath)}`} className="font-medium text-blue-600 hover:text-blue-700">
                   {t("signInWithCode")}
                 </Link>
               </p>

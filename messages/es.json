@@ -2196,6 +2196,22 @@
     "copied": "Copiado",
     "stats": "{rewarded} recompensados · {pending} pendientes de un primer pago · {remaining} recompensas disponibles este año"
   },
+  "bonusClaim": {
+    "title": "Créditos de bonificación",
+    "claiming": "Añadiendo tus créditos…",
+    "added": "Se añadieron {credits} créditos, válidos durante {days} días.",
+    "addedNoExpiry": "Se añadieron {credits} créditos.",
+    "redirecting": "Te llevamos allí…",
+    "continue": "Continuar",
+    "invalid": "Este enlace de bonificación no es válido.",
+    "expired": "Este enlace de bonificación ha caducado.",
+    "refusedTopup": "Los créditos de bonificación son para cuentas gratuitas. Puedes recargar créditos desde Facturación.",
+    "refusedUpgrade": "Ya usaste una bonificación. Mejora tu plan para continuar.",
+    "refusedLater": "Esta bonificación no está disponible ahora mismo.",
+    "refused": "Esta cuenta no puede recibir créditos de bonificación.",
+    "error": "Algo salió mal. Inténtalo de nuevo.",
+    "toDashboard": "Ir al panel"
+  },
   "unsubscribe": {
     "title": "Cancelar la suscripción a los correos de marketing",
     "loading": "Comprobando tus preferencias…",

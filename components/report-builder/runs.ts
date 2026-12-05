@@ -5,6 +5,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool payloads are read loosely, a few fields each */
 import { api, ApiError, isTransient } from "@/lib/api"
+import { trackMilestone } from "@/lib/track"
 import { PLATFORMS } from "@/lib/ai-tracker"
 import type { Inputs, RunKey } from "@/lib/report-builder"
 import { DEFAULT_SCAN_RADIUS } from "@/components/maps-tracker/grid"
@@ -148,6 +149,7 @@ export const RUNS: Record<RunKey, RunDef> = {
       try {
         const r = await api.post<any>("/api/projects", { name: domain, domain, checkFrequency: 24, autoKeywords: false })
         projectId = r.project?.id ?? r.id
+        void trackMilestone("first-project-created")
       } catch (e) {
         // Already tracked on this account: keep using that project.
         const existing = e instanceof ApiError ? (e.details as { projectId?: string } | undefined)?.projectId : undefined

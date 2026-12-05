@@ -13,7 +13,7 @@ import { FavoriteButton } from "@/components/dashboard/favorite-button"
 import { Sparkline } from "@/components/dashboard/primitives"
 import { Favicon } from "@/components/favicon"
 import { displayDomain } from "@/lib/utils"
-import { trackEvent, trackMilestone, trackOpenAiConversion } from "@/lib/track"
+import { trackEvent, trackOpenAiConversion } from "@/lib/track"
 import {
   clearPendingHandoff,
   keywordItems,
@@ -595,11 +595,7 @@ export default function ProjectsPage() {
             setProjects((prev) => [{ ...p, _count: p._count ?? { keywords: 0 } }, ...prev])
             clearPendingHandoff()
             setShowAddProject(false)
-            // First-ever project for this account → GTM conversion. Deduped
-            // server-side, so it fires once per account and never again if the
-            // user later deletes all their projects and creates another (the old
-            // `projects.length === 0` heuristic re-fired in that case).
-            void trackMilestone("first-project-created")
+            // first-project-created is recorded by CreateProjectModal itself.
             // project_created is recorded by the API (POST /api/projects), from every page.
             // Tutorial step 1 → 2 — survives the navigation since tutorial
             // state lives in TutorialProvider at the root layout level.

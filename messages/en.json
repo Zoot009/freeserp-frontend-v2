@@ -2196,6 +2196,22 @@
     "copied": "Copied",
     "stats": "{rewarded} rewarded · {pending} waiting for a first payment · {remaining} rewards left this year"
   },
+  "bonusClaim": {
+    "title": "Bonus credits",
+    "claiming": "Adding your credits…",
+    "added": "{credits} credits added, valid for {days} days.",
+    "addedNoExpiry": "{credits} credits added.",
+    "redirecting": "Taking you there…",
+    "continue": "Continue",
+    "invalid": "This bonus link is not valid.",
+    "expired": "This bonus link has expired.",
+    "refusedTopup": "Bonus credits are for free accounts. You can top up credits from Billing.",
+    "refusedUpgrade": "You've already used a bonus. Upgrade your plan to keep going.",
+    "refusedLater": "This bonus isn't available right now.",
+    "refused": "This account can't receive bonus credits.",
+    "error": "Something went wrong. Please try again.",
+    "toDashboard": "Go to the dashboard"
+  },
   "unsubscribe": {
     "title": "Unsubscribe from marketing emails",
     "loading": "Checking your preferences…",

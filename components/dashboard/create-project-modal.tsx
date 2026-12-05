@@ -22,6 +22,7 @@ import { keywordItems, normalizeDomain, projectNameFor, type PendingKeyword } fr
 import { useRouter } from "@/i18n/navigation"
 import { Loader2 } from "lucide-react"
 import { track } from "@/lib/analytics"
+import { trackMilestone } from "@/lib/track"
 
 const REQUIRED_MARK = <span aria-hidden style={{ color: "var(--neg)" }}> *</span>
 
@@ -178,6 +179,10 @@ export function CreateProjectModal<T>({
       // New projects start with NO auto-check schedule — the owner sets a
       // cadence afterward on the project page (paid-only).
       const created = await api.post<T>("/api/projects", { name, domain, autoKeywords: wantsAi })
+      // First-ever project → milestone + GTM conversion, deduped server-side.
+      // Here rather than in each page's onCreated: the dashboard page never
+      // recorded it, so most new accounts had a project but no milestone.
+      void trackMilestone("first-project-created")
       // Remember "I'll add my own". The server skips the run, but the dashboard
       // and the keywords page each ask again on their own unless they can see
       // that the question was already answered — which is how choosing manual

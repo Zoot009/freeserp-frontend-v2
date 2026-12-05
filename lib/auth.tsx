@@ -52,6 +52,8 @@ interface AuthContextValue {
   loginWithGithub: (code: string, redirectUri?: string) => Promise<{ isNewUser: boolean }>
   requestLoginOtp: (email: string) => Promise<void>
   verifyLoginOtp: (email: string, otp: string) => Promise<{ isNewUser: boolean }>
+  /** Sign in from a signed email link; resolves to the screen it opens. */
+  loginWithLink: (token: string) => Promise<{ next: string }>
   logout: () => void
   verifyEmail: (otp: string) => Promise<void>
   resendVerify: () => Promise<void>
@@ -223,6 +225,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { isNewUser: res.isNewUser ?? false }
   }, [])
 
+  const loginWithLink = useCallback(async (token: string) => {
+    const res = await api.post<AuthResponse & { next: string }>("/api/auth/link", { token, visitorId: getVisitorId() }, { skipAuth: true })
+    handleAuth(res)
+    return { next: res.next }
+  }, [])
+
   const logout = useCallback(() => {
     api.post("/api/auth/logout").catch(() => undefined)
     setAccessToken(null)
@@ -260,7 +268,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, loading, sessionChecked, register, login, loginWithGoogle, loginWithFacebook, loginWithGithub, requestLoginOtp, verifyLoginOtp, logout, verifyEmail, resendVerify, forgotPassword, resetPassword, refreshUser }}
+      value={{ user, token, loading, sessionChecked, register, login, loginWithGoogle, loginWithFacebook, loginWithGithub, requestLoginOtp, verifyLoginOtp, loginWithLink, logout, verifyEmail, resendVerify, forgotPassword, resetPassword, refreshUser }}
     >
       {children}
     </AuthContext.Provider>
