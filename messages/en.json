@@ -1100,7 +1100,7 @@
       "nothingMoved": "None of the {count, plural, one {# keyword} other {# keywords}} checked twice in this range changed position."
     },
     "page": {
-      "title": "SEO Dashboard",
+      "title": "SEO & AI Visibility Workspace",
       "createProject": "Create SEO Project",
       "range24h": "Last 24 hours",
       "range7d": "Last 7 days",
@@ -1115,7 +1115,8 @@
       "widgetPositionTracking": "Position Tracking",
       "widgetSiteAudit": "Site Audit",
       "widgetTraffic": "Traffic Analytics",
-      "widgetKeywordMovement": "Keyword Movement"
+      "widgetKeywordMovement": "Keyword Movement",
+      "subtitle": "Track, analyze and grow your visibility across search, maps and AI platforms."
     },
     "tools": {
       "open": "Open",
@@ -1308,6 +1309,30 @@
       "prevPage": "Previous page",
       "nextPage": "Next page",
       "gscConnectedFrom": "Real clicks and impressions from {site}."
+    },
+    "explore": {
+      "quickActions": "Quick Actions",
+      "trackKeywords": "Track Keywords",
+      "auditWebsite": "Audit Website",
+      "trackLocal": "Track Local Rankings",
+      "trackAi": "Track AI Visibility",
+      "title": "Explore All Tools",
+      "toolsCount": "{count} tools",
+      "allTools": "All Tools",
+      "find": "Find a tool…",
+      "viewAll": "View all {count} tools",
+      "showFewer": "Show fewer",
+      "noMatch": "No tool matches “{q}”.",
+      "recentlyUsed": "Recently Used",
+      "paidPlan": "Paid plan",
+      "group": {
+        "search": "Search Engine",
+        "ai": "AI Search Visibility",
+        "local": "Local SEO & Maps",
+        "audit": "Audit & Analysis",
+        "keywords": "Keyword Research",
+        "team": "Team & Agency"
+      }
     }
   },
   "dashPrimitives": {

@@ -1100,7 +1100,7 @@
       "nothingMoved": "{count, plural, one {Das # zweimal geprüfte Keyword hat} other {Keines der # zweimal geprüften Keywords hat}} in diesem Zeitraum die Position geändert."
     },
     "page": {
-      "title": "SEO-Dashboard",
+      "title": "SEO- & KI-Sichtbarkeits-Workspace",
       "createProject": "SEO-Projekt erstellen",
       "range24h": "Letzte 24 Stunden",
       "range7d": "Letzte 7 Tage",
@@ -1115,7 +1115,8 @@
       "widgetPositionTracking": "Positions-Tracking",
       "widgetSiteAudit": "Website-Audit",
       "widgetTraffic": "Traffic-Analyse",
-      "widgetKeywordMovement": "Keyword-Bewegung"
+      "widgetKeywordMovement": "Keyword-Bewegung",
+      "subtitle": "Verfolge, analysiere und steigere deine Sichtbarkeit in Suche, Karten und KI-Plattformen."
     },
     "tools": {
       "open": "Öffnen",
@@ -1308,6 +1309,30 @@
       "prevPage": "Vorherige Seite",
       "nextPage": "Nächste Seite",
       "gscConnectedFrom": "Echte Klicks und Impressionen aus {site}."
+    },
+    "explore": {
+      "quickActions": "Schnellaktionen",
+      "trackKeywords": "Keywords tracken",
+      "auditWebsite": "Website prüfen",
+      "trackLocal": "Lokale Rankings tracken",
+      "trackAi": "KI-Sichtbarkeit tracken",
+      "title": "Alle Tools",
+      "toolsCount": "{count} Tools",
+      "allTools": "Alle",
+      "find": "Tool suchen…",
+      "viewAll": "Alle {count} Tools anzeigen",
+      "showFewer": "Weniger anzeigen",
+      "noMatch": "Kein Tool passt zu „{q}“.",
+      "recentlyUsed": "Zuletzt verwendet",
+      "paidPlan": "Bezahlter Plan",
+      "group": {
+        "search": "Suchmaschinen",
+        "ai": "Sichtbarkeit in KI-Suche",
+        "local": "Lokales SEO & Karten",
+        "audit": "Audit & Analyse",
+        "keywords": "Keyword-Recherche",
+        "team": "Team & Agentur"
+      }
     }
   },
   "dashPrimitives": {

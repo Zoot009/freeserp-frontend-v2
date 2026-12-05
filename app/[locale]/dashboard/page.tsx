@@ -42,7 +42,7 @@ import { SiteCrawlCard } from "@/components/dashboard/site-crawl-card"
 import { KeywordSetupCard } from "@/components/dashboard/cards/keyword-setup-card"
 import { StatStrip } from "@/components/dashboard/cards/stat-strip"
 import { type GscState } from "@/components/dashboard/gsc"
-import { ToolCard } from "@/components/dashboard/cards/tool-card"
+import { ExploreTools, QuickActions, RecentlyUsed } from "@/components/dashboard/overview/overview-sections"
 import { MapsTrackerCard } from "@/components/dashboard/cards/maps-tracker-card"
 import type { ScanHistoryItem } from "@/components/maps-tracker/types"
 import { PositionTrackingCard, type Band, type TopKeyword } from "@/components/dashboard/cards/position-tracking-card"
@@ -165,20 +165,14 @@ const BAND_DEFS = [
  */
 function useWidgetDefs(): WidgetDef[] {
   const t = useTranslations("dashOverview.page")
-  const tt = useTranslations("dashOverview.tools")
   return useMemo(
     () => [
       { id: "position-tracking", label: t("widgetPositionTracking") },
       { id: "site-crawl", label: t("widgetSiteAudit") },
       { id: "traffic", label: t("widgetTraffic") },
       { id: "keyword-movement", label: t("widgetKeywordMovement") },
-      { id: "tool-maps-tracker", label: tt("mapsTitle") },
-      { id: "tool-keyword-magic", label: tt("magicTitle") },
-      { id: "tool-competitor-spy", label: tt("spyTitle") },
-      { id: "tool-youtube-tracker", label: tt("ytTitle") },
-      { id: "tool-quick-serp", label: tt("serpTitle") },
     ],
-    [t, tt],
+    [t],
   )
 }
 
@@ -255,7 +249,6 @@ function MainColumns({ wide, narrow }: { wide: React.ReactNode; narrow: React.Re
 
 export default function SeoDashboardPage() {
   const t = useTranslations("dashOverview.page")
-  const tTool = useTranslations("dashOverview.tools")
   const widgetDefs = useWidgetDefs()
   // Site crawl is paid; the free plan is the Google rank tracker only.
   const { user } = useAuth()
@@ -587,15 +580,18 @@ export default function SeoDashboardPage() {
             chevron AND its own open-in-new-tab link, so the heading adds
             neither — it only names the page. */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <h1 className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-[22px] sm:text-[26px] font-bold leading-tight tracking-[-0.02em]">
-            <span className="shrink-0">{t("title")}{domain ? ":" : ""}</span>
-            <ProjectSwitcher
-              value={projectId}
-              onSelect={setProjectId}
-              onNewProject={startCreate}
-              refreshKey={switcherKey}
-            />
-          </h1>
+          <div className="min-w-0 max-w-full">
+            <h1 className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 text-[22px] sm:text-[26px] font-bold leading-tight tracking-[-0.02em]">
+              <span className="shrink-0">{t("title")}{domain ? ":" : ""}</span>
+              <ProjectSwitcher
+                value={projectId}
+                onSelect={setProjectId}
+                onNewProject={startCreate}
+                refreshKey={switcherKey}
+              />
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">{t("subtitle")}</p>
+          </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
             <div className="inline-flex gap-0.5 rounded-[9px] bg-muted p-[3px]">
@@ -666,118 +662,14 @@ export default function SeoDashboardPage() {
               estTraffic={m.estTraffic}
             />
 
-            {/* ── The tools worth interrupting for ──
-
-                These lived at the foot of the wide column, below Position
-                Tracking's keyword table, which on a project with a full table
-                put them most of a scroll down the page — far enough that the
-                dashboard's own tools were the last thing anyone reached.
-
-                Full width, directly under the headline figures. The numbers
-                still land first, which is the rule; going full width also makes
-                each card wider, so the same six occupy LESS vertical space here
-                than they did stacked in a 65% column.
-
-                The Google rank tracker is deliberately not among them. It is
-                the tool whose numbers fill this entire page — the table below
-                is its output — so a card offering to introduce it talks past
-                the reader. The Maps tracker goes here instead: same idea, on a
-                surface this project genuinely has not been pointed at yet.
-
-                Each is its own widget with its own ✕, so someone who never
-                wants the AI prompt nudge can drop just that one and keep the
-                rest. "Your tools" at the foot of the page is the full list;
-                these six are the ones worth interrupting for. */}
-            {/* Flex-wrap, not a grid with a fixed column count.
-
-                A grid reserves its cells whether or not anything is in them, so
-                the moment the number of cards stopped dividing by three -- one
-                dismissed with its x, one removed from the code -- the last row
-                kept two empty thirds of the page beside a single card. Every
-                card here is dismissable, so that is not an edge case, it is the
-                normal state after a week of use.
-
-                With flex-wrap the cards on the final row grow to share whatever
-                is left, so the block ends flush at any count: five wraps 3 + 2
-                at half each, four wraps 3 + 1 full width, and dismissing one
-                reflows the rest instead of leaving a hole where it was. */}
-            <div className="flex flex-wrap gap-4">
-              {/* The promo stands down once the real card is on the page: an
-                  offer to "set up" a tool whose results are already above it
-                  reads as the dashboard not knowing what the account has. */}
-              {!mapScan && (
-              <ToolCard
-                id="tool-maps-tracker"
-                title={tTool("mapsTitle")}
-                description={tTool("mapsDesc")}
-                href="/dashboard/google-maps-tracker"
-                hint={tTool("mapsHint")}
-                points={[
-                  tTool("mapsP1"),
-                  tTool("mapsP2"),
-                  tTool("mapsP3"),
-                ]}
-              />
-              )}
-              <ToolCard
-                id="tool-keyword-magic"
-                title={tTool("magicTitle")}
-                description={tTool("magicDesc")}
-                href="/dashboard/keyword-magic"
-                hint={tTool("magicHint")}
-                points={[
-                  tTool("magicP1"),
-                  tTool("magicP2"),
-                  tTool("magicP3"),
-                ]}
-                // Nothing to set up: it answers a query the moment you type
-                // one, so "Set up" would be a promise of work that is not
-                // there.
-                cta={tTool("open")}
-              />
-              {/* The AI Prompt Tracker promo lived here. It has its own group in
-                  the sidebar now -- four assistants plus the cross-assistant
-                  view -- so a card on the Overview offering to introduce it was
-                  the third place on one screen pointing at the same tool. */}
-              <ToolCard
-                id="tool-competitor-spy"
-                title={tTool("spyTitle")}
-                description={tTool("spyDesc")}
-                href={`/dashboard/project/${projectId}/competitor-spy`}
-                hint={tTool("spyHint")}
-                points={[
-                  tTool("spyP1"),
-                  tTool("spyP2"),
-                  tTool("spyP3"),
-                ]}
-                cta={tTool("open")}
-              />
-              <ToolCard
-                id="tool-youtube-tracker"
-                title={tTool("ytTitle")}
-                description={tTool("ytDesc")}
-                href="/dashboard/youtube"
-                hint={tTool("ytHint")}
-                points={[
-                  tTool("ytP1"),
-                  tTool("ytP2"),
-                  tTool("ytP3"),
-                ]}
-              />
-              <ToolCard
-                id="tool-quick-serp"
-                title={tTool("serpTitle")}
-                description={tTool("serpDesc")}
-                href="/dashboard/serp-checker"
-                hint={tTool("serpHint")}
-                points={[
-                  tTool("serpP1"),
-                  tTool("serpP2"),
-                  tTool("serpP3"),
-                ]}
-                cta={tTool("open")}
-              />
-            </div>
+            {/* ── Launcher: one click to any tool ──
+                Quick Actions for the four jobs people open the app for, then
+                the whole catalogue (from the sidebar's own lists) and the tools
+                this browser used last. Replaces the five promo cards, which
+                pointed at the same tools one at a time. */}
+            <QuickActions projectId={projectId} domain={domain} />
+            <ExploreTools paid={paid} inhouse={!!user?.inhouse} />
+            <RecentlyUsed />
 
             {/*
               ── The four main cards, in two independently-flowing columns ──

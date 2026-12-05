@@ -28,6 +28,8 @@ export function StatCard({
   fillClass,
   valueStyle,
   compact = false,
+  icon: Icon,
+  iconTint,
 }: {
   /**
    * Usually a string. Widened to a node so a caller can put a mark beside the
@@ -59,10 +61,18 @@ export function StatCard({
   fillClass?: string
   /** Tighter padding and a smaller figure, for a row of secondary stats under a bigger headline. */
   compact?: boolean
+  /** Optional tinted icon tile before the label (the Overview's headline figures). */
+  icon?: React.ComponentType<{ className?: string }>
+  iconTint?: string
 }) {
   return (
     <div className={cn("min-w-0 rounded-xl border bg-card shadow-sm", compact ? "px-3.5 py-3" : "px-4.5 py-4")}>
       <div className={cn("flex items-center gap-1.5 font-medium text-muted-foreground", compact ? "text-xs" : "text-[13px]")}>
+        {Icon && (
+          <span className={cn("mr-1 hidden size-8 shrink-0 place-items-center rounded-lg sm:grid", iconTint ?? "bg-primary/10 text-primary")}>
+            <Icon className="size-4" />
+          </span>
+        )}
         <span className="min-w-0 truncate">{label}</span>
         <InfoHint>{hint}</InfoHint>
       </div>
@@ -70,7 +80,7 @@ export function StatCard({
         <span
           className={cn(
             "font-bold leading-none tracking-[-0.02em] tabular-nums",
-            compact ? "text-[24px]" : "text-[34px]",
+            compact ? "text-[24px]" : "text-[26px] sm:text-[34px]",
             // A caller-supplied colour wins, so the token class is dropped
             // rather than left to lose a specificity race it might not lose.
             valueStyle?.color ? undefined : (tone ?? "text-primary"),

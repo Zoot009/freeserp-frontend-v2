@@ -61,19 +61,19 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 
-type Item = { key: string; url: string; icon: React.ComponentType<{ className?: string }>; soon?: boolean }
+export type Item = { key: string; url: string; icon: React.ComponentType<{ className?: string }>; soon?: boolean }
 
 // The only tools a free account can run. Everything else in the nav (bar `soon`
 // and the in-house TEAM group) is behind requirePaidPlan on the server and gets
 // a "Paid" tag; keep this in step with paid-tool-gate.tsx.
-const FREE_KEYS = new Set(["overview", "googleTracker", "keywords"])
+export const FREE_KEYS = new Set(["overview", "googleTracker", "keywords"])
 
 // Overview sits above the first group label, on its own — it is the page every
 // other item is a drill-down from, so filing it under a category would put the
 // root of the product inside one of its branches.
 const PRIMARY: Item[] = [{ key: "overview", url: "/dashboard", icon: LayoutDashboard }]
 
-const SEARCH_ENGINE: Item[] = [
+export const SEARCH_ENGINE: Item[] = [
   // Key predates the rename. The tracker is engine-neutral now — the engine is
   // chosen per keyword in the add modal — so the LABEL is "Keyword Rank
   // Tracker". Renaming the key would mean coordinated edits across every
@@ -90,7 +90,7 @@ const SEARCH_ENGINE: Item[] = [
 // answering its reviews, then the audit that scores it and the grid that tracks
 // where it ranks. The Maps Audit moved here from the audits: someone looking for
 // GMB tools looks here first, and it shares its listing data with these tools.
-const GMB: Item[] = [
+export const GMB: Item[] = [
   { key: "gmbOptimizer", url: "/dashboard/gmb/profile-optimizer", icon: BadgeCheck },
   { key: "gmbPostCreator", url: "/dashboard/gmb/post-creator", icon: PenLine },
   { key: "gmbReviewManager", url: "/dashboard/gmb/review-manager", icon: MessageSquareText },
@@ -111,7 +111,7 @@ const GMB: Item[] = [
 // Ordered by how much of the market each assistant answers for, not
 // alphabetically and not in the backend's array order: a nav list is read, not
 // iterated, and the one most people came to check belongs at the top of it.
-const AI_PLATFORMS: Item[] = [
+export const AI_PLATFORMS: Item[] = [
   // The way back to all four at once. /dashboard/ai-prompt-tracker already
   // lists every brand with its score on each assistant -- the cross-assistant
   // view this group otherwise has no entrance to. Its nav entry was dropped
@@ -130,7 +130,7 @@ const AI_PLATFORMS: Item[] = [
   { key: "platformPerplexity", url: "/dashboard/ai-platforms/perplexity", icon: PerplexityMarkIcon },
 ]
 
-const AUDIT: Item[] = [
+export const AUDIT: Item[] = [
   // Two routes, not one page with a mode toggle. They share a crawler and a
   // report, but each is a tool someone comes here to use by name, with its own
   // URL, title and history.
@@ -144,13 +144,13 @@ const AUDIT: Item[] = [
 ]
 
 // The in-house team's own tools, shown only to the shared team account.
-const TEAM: Item[] = [
+export const TEAM: Item[] = [
   { key: "reportBuilder", url: "/dashboard/report-builder", icon: FileStack },
   { key: "chatbotBuilder", url: "/dashboard/chatbot-builder", icon: Bot },
   { key: "caseStudies", url: "/dashboard/case-studies", icon: BookOpenCheck },
 ]
 
-const TOOLS: Item[] = [
+export const TOOLS: Item[] = [
   { key: "keywords", url: "/dashboard/keywords", icon: KeyRound },
   { key: "keywordMagic", url: "/dashboard/keyword-magic", icon: Sparkles },
   // Page Score Checker was removed: it scored a single URL from a plain fetch,

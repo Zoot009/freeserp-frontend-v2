@@ -10,6 +10,7 @@ import { api, ApiError } from "@/lib/api"
 import { toast } from "sonner"
 import { trackOnce } from "@/lib/analytics"
 import { trackMilestone } from "@/lib/track"
+import { recordToolVisit } from "@/components/dashboard/overview/tool-catalog"
 import { AppSidebar } from "@/components/dashboard/app-sidebar"
 import { DashboardBreadcrumb } from "@/components/dashboard/breadcrumbs"
 import { NotificationBell } from "@/components/dashboard/notification-bell"
@@ -36,6 +37,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
+  // "Recently used" on the Overview: the tool each dashboard page belongs to.
+  useEffect(() => {
+    if (pathname) recordToolVisit(pathname)
+  }, [pathname])
   const { resolvedTheme, setTheme } = useTheme()
 
   const [hasWebsite, setHasWebsite] = useState<boolean | null>(null)

@@ -18,6 +18,7 @@
 // page presents a figure identically instead of carrying its own copy that
 // drifts the moment either is touched.
 import { useTranslations } from "next-intl"
+import { BarChart3, Link2, ShieldCheck, Sprout, Users } from "lucide-react"
 import { StatCard as Stat, scoreBand } from "@/components/dashboard/stat-card"
 import { StatStripSkeleton } from "@/components/dashboard/shell-skeleton"
 
@@ -37,7 +38,7 @@ export function StatStrip(p: StatStripProps) {
   const band = scoreBand(p.da)
   const rankedPct = p.tracked ? Math.round((p.organicKeywords / p.tracked) * 100) : 0
   /** Greyed when there is nothing to report, so real numbers stand out. */
-  const dim = (n: number | null) => (n ? undefined : "text-muted-foreground/50")
+  const dim = (n: number | null) => (n ? "text-foreground" : "text-muted-foreground/50")
 
   // The SAME placeholders the shell draws, so the hand-off mid-load is invisible.
   if (p.loading) return <StatStripSkeleton />
@@ -45,16 +46,20 @@ export function StatStrip(p: StatStripProps) {
   return (
     <div className="grid grid-cols-2 gap-3.5 md:grid-cols-3 xl:grid-cols-5">
       <Stat
+        icon={ShieldCheck}
+        iconTint="bg-blue-500/10 text-blue-600 dark:text-blue-400"
         label={t("authorityScore")}
         hint={t("authorityHint")}
         value={p.da ?? "—"}
-        tone={band.text}
+        tone={dim(p.da)}
         caption={p.da == null ? t("notMeasured") : p.da >= 60 ? t("strongOf100") : p.da >= 30 ? t("moderateOf100") : t("weakOf100")}
         fill={p.da}
         fillClass={band.bar}
       />
 
       <Stat
+        icon={Link2}
+        iconTint="bg-violet-500/10 text-violet-600 dark:text-violet-400"
         label={t("backlinks")}
         hint={t("backlinksHint")}
         value={p.backlinks != null ? nf(p.backlinks) : "—"}
@@ -65,6 +70,8 @@ export function StatStrip(p: StatStripProps) {
       />
 
       <Stat
+        icon={BarChart3}
+        iconTint="bg-blue-500/10 text-blue-600 dark:text-blue-400"
         label={t("trackedKeywords")}
         hint={t("trackedHint")}
         value={nf(p.tracked)}
@@ -74,6 +81,8 @@ export function StatStrip(p: StatStripProps) {
       />
 
       <Stat
+        icon={Sprout}
+        iconTint="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
         label={t("organicKeywords")}
         hint={t("organicKeywordsHint")}
         value={nf(p.organicKeywords)}
@@ -83,6 +92,8 @@ export function StatStrip(p: StatStripProps) {
       />
 
       <Stat
+        icon={Users}
+        iconTint="bg-violet-500/10 text-violet-600 dark:text-violet-400"
         label={t("organicTraffic")}
         hint={t("organicTrafficHint")}
         value={nf(p.estTraffic)}

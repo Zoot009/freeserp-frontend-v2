@@ -1100,7 +1100,7 @@
       "nothingMoved": "{count, plural, one {La # palabra clave comprobada dos veces} other {Ninguna de las # palabras clave comprobadas dos veces}} en este rango cambió de posición."
     },
     "page": {
-      "title": "Panel SEO",
+      "title": "Espacio de SEO y visibilidad en IA",
       "createProject": "Crear proyecto SEO",
       "range24h": "Últimas 24 horas",
       "range7d": "Últimos 7 días",
@@ -1115,7 +1115,8 @@
       "widgetPositionTracking": "Seguimiento de posiciones",
       "widgetSiteAudit": "Auditoría del sitio",
       "widgetTraffic": "Analítica de tráfico",
-      "widgetKeywordMovement": "Movimiento de palabras clave"
+      "widgetKeywordMovement": "Movimiento de palabras clave",
+      "subtitle": "Sigue, analiza y aumenta tu visibilidad en buscadores, mapas y plataformas de IA."
     },
     "tools": {
       "open": "Abrir",
@@ -1308,6 +1309,30 @@
       "prevPage": "Página anterior",
       "nextPage": "Página siguiente",
       "gscConnectedFrom": "Clics e impresiones reales de {site}."
+    },
+    "explore": {
+      "quickActions": "Acciones rápidas",
+      "trackKeywords": "Seguir palabras clave",
+      "auditWebsite": "Auditar sitio web",
+      "trackLocal": "Seguir rankings locales",
+      "trackAi": "Seguir visibilidad en IA",
+      "title": "Explorar todas las herramientas",
+      "toolsCount": "{count} herramientas",
+      "allTools": "Todas",
+      "find": "Buscar una herramienta…",
+      "viewAll": "Ver las {count} herramientas",
+      "showFewer": "Ver menos",
+      "noMatch": "Ninguna herramienta coincide con «{q}».",
+      "recentlyUsed": "Usadas recientemente",
+      "paidPlan": "Plan de pago",
+      "group": {
+        "search": "Buscadores",
+        "ai": "Visibilidad en buscadores IA",
+        "local": "SEO local y mapas",
+        "audit": "Auditoría y análisis",
+        "keywords": "Investigación de palabras clave",
+        "team": "Equipo y agencia"
+      }
     }
   },
   "dashPrimitives": {
