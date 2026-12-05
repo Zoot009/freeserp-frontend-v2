@@ -1,5 +1,6 @@
 import type React from "react"
 import "./globals.css"
+import { TrackNotFound } from "@/components/track-not-found"
 
 /**
  * The 404 for URLs that never reach a locale.
@@ -25,6 +26,7 @@ export default function NotFound(): React.ReactElement {
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="font-sans antialiased">
+        <TrackNotFound />
         <main
           style={{
             minHeight: "100vh",

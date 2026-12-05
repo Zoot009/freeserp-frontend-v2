@@ -15,6 +15,13 @@ const intl = createMiddleware(routing)
  * pre-resolved language so its fuzzier matching can't pick something else.
  */
 export default function proxy(request: NextRequest) {
+  // //signup, /en//signup → one canonical address (308), not a second copy of the page.
+  if (request.nextUrl.pathname.includes('//')) {
+    const url = request.nextUrl.clone()
+    url.pathname = request.nextUrl.pathname.replace(/\/{2,}/g, '/')
+    return NextResponse.redirect(url, 308)
+  }
+
   // /pt/signup, /it/… — a language we don't have: show the page, not a 404.
   const stripped = stripUnsupportedLocale(request.nextUrl.pathname)
   if (stripped) {

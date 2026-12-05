@@ -16,6 +16,7 @@ declare global {
   }
 }
 
+const LOAD_TIMEOUT_MS = 10_000
 let script: Promise<void> | null = null
 let box: HTMLDivElement | null = null
 let widget: string | null = null
@@ -33,7 +34,17 @@ function load(): Promise<void> {
     }
     document.head.appendChild(s)
   })
-  return script
+  // A request that neither loads nor errors (a stalled network, some blockers)
+  // left the form on "checking…" forever: nothing else bounds this wait.
+  return Promise.race([
+    script,
+    new Promise<void>((_, reject) =>
+      setTimeout(() => {
+        if (!window.turnstile) script = null
+        reject(new Error("turnstile script timed out"))
+      }, LOAD_TIMEOUT_MS),
+    ),
+  ])
 }
 
 /** A fresh token for one submit, or null when Turnstile is off or can't run. */

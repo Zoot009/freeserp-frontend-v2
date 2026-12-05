@@ -27,3 +27,19 @@ describe("endpointPattern", () => {
     expect(endpointPattern("/api/youtube/42/keywords")).toBe("/api/youtube/42/keywords")
   })
 })
+
+import { looksAutomated } from "./utm"
+
+// The browser's own report (?automated=1): true even behind a faked user agent.
+describe("looksAutomated", () => {
+  const nav = (o: Record<string, unknown>) => ({ webdriver: false, languages: ["en-IN"], ...o }) as unknown as Navigator
+  it("flags webdriver, no languages and HeadlessChrome client hints", () => {
+    expect(looksAutomated(nav({ webdriver: true }))).toBe(true)
+    expect(looksAutomated(nav({ languages: [] }))).toBe(true)
+    expect(looksAutomated(nav({ userAgentData: { brands: [{ brand: "HeadlessChrome" }, { brand: "Chromium" }] } }))).toBe(true)
+  })
+  it("passes a normal browser, with or without client hints", () => {
+    expect(looksAutomated(nav({ userAgentData: { brands: [{ brand: "Google Chrome" }, { brand: "Chromium" }] } }))).toBe(false)
+    expect(looksAutomated(nav({}))).toBe(false) // Safari / Firefox
+  })
+})

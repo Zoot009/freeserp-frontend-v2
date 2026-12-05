@@ -172,6 +172,13 @@ async function startRecording() {
       // Text marked private (the signed-in user's name / email) is recorded as ****.
       maskTextSelector: "[data-private], [data-private] *",
       sampling: { scroll: 200, mousemoveCallback: 400 },
+      // rrweb hooks every input's value setter, so scripts filling hidden
+      // fields (the Turnstile token, React re-rendering form state) were
+      // recorded as typing — dozens of fake keystrokes per click. Nobody types
+      // into a hidden field; and the flag lets the reader drop any other
+      // script-set value (userTriggered: false) from what a person did.
+      ignoreSelector: 'input[type="hidden"]',
+      userTriggeredOnInput: true,
     }) ?? null
   addCustomEvent = (tag, payload) => record.addCustomEvent(tag, payload)
 

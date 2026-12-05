@@ -74,6 +74,20 @@ const nextConfig = {
       ...withLocales('/audit-site', '/dashboard/site-audit'),
       ...withLocales('/chat-ai', '/dashboard/chatbot-builder'),
 
+      // Addresses people type or other sites link (all 404'd on 2026-12-03).
+      ...withLocales('/register', '/signup'),
+      ...withLocales('/sign-up', '/signup'),
+      ...withLocales('/auth/signup', '/signup'),
+      ...withLocales('/signin', '/login'),
+      ...withLocales('/sign-in', '/login'),
+      ...withLocales('/auth/signin', '/login'),
+      ...withLocales('/auth/login', '/login'),
+      ...withLocales('/forgot', '/forgot-password'),
+      ...withLocales('/home', '/dashboard'),
+      ...withLocales('/projects', '/dashboard/projects'),
+      ...withLocales('/billing', '/dashboard/billing'),
+      ...withLocales('/dashboard/rank-tracker', '/dashboard/projects'),
+
       // Case-study pages moved to the marketing site; links shared from the app host keep working.
       {
         source: '/team-b4ada0c0962365f0cd6a669c/agency/:agency/casestudy/:client',

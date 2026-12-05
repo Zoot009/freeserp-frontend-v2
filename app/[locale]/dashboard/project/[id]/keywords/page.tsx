@@ -65,7 +65,8 @@ const SCHEDULED_CHECKS_ENABLED = true
 
 // The free plan's daily rank checks, for when /api/usage hasn't answered yet.
 // Mirrors FREE_LIMIT_DEFAULTS.dailyChecks in the backend.
-const FREE_DAILY_CHECKS = 10
+// Only a fallback until /api/usage answers; production's free plan allows 3.
+const FREE_DAILY_CHECKS = 3
 
 // Human label for an auto-check cadence (hours). Options offered: 24h / 7d /
 // 15d / 30d — anything else falls back to a plain "Every Nh". Localized via the
@@ -186,6 +187,8 @@ type UsageInfo = {
   plan: string
   dailyUsed: number
   dailyLimit: number
+  /** The plan's per-project keyword cap; null = unlimited (paid). */
+  keywordsPerProjectLimit?: number | null
   dailyRemaining: number
   isAdmin?: boolean
   /**
@@ -493,6 +496,7 @@ function AddKeywordsModal({
   plan,
   dailyLimit,
   checksLeft,
+  keywordLimit,
   domain,
   existingKeywords,
   aiSuggestions,
@@ -507,6 +511,8 @@ function AddKeywordsModal({
   dailyLimit: number
   /** Checks left today, or null when the plan has no daily ceiling. */
   checksLeft: number | null
+  /** Keywords this project may hold (null = unlimited). */
+  keywordLimit: number | null
   // Project context used to bias keyword suggestions toward the site's niche.
   domain: string
   existingKeywords: string[]
@@ -928,7 +934,9 @@ function AddKeywordsModal({
                 )}
                 <span className="tiny muted">
                   {isFree
-                    ? `Add as many keywords as you like (${currentCount} tracked). The free plan checks ${dailyLimit} a day; the rest can be checked the next day, or upgrade to check them all.`
+                    ? keywordLimit != null
+                      ? `The free plan tracks up to ${keywordLimit} keywords per project (${currentCount} tracked) and checks ${dailyLimit} a day; the rest wait for the next day's checks, or upgrade for unlimited keywords.`
+                      : `Add as many keywords as you like (${currentCount} tracked). The free plan checks ${dailyLimit} a day; the rest can be checked the next day, or upgrade to check them all.`
                     : `Unlimited keywords per project (${currentCount} tracked).`}
                 </span>
                 {/* Said before adding, rather than found afterwards as locked
@@ -3736,6 +3744,7 @@ export default function ProjectKeywordsPage() {
           plan={plan}
           dailyLimit={usage?.dailyLimit ?? FREE_DAILY_CHECKS}
           checksLeft={checksLeft}
+          keywordLimit={usage?.keywordsPerProjectLimit ?? null}
           domain={project.domain}
           existingKeywords={project.keywords.map((k) => k.keyword)}
           aiSuggestions={aiSuggestions}

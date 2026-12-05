@@ -1,5 +1,40 @@
-# The app is noindex on every page (X-Robots-Tag and meta robots). Crawling stays
-# allowed so search engines can fetch the pages and see that; blocking them here
-# would leave already-known URLs in the index. Login and data are behind auth.
+# The app is noindex on every page (X-Robots-Tag and meta robots), and login and
+# data are behind auth. robots.txt is not a security measure: it is public, and
+# only polite bots read it. These private paths are kept out of crawls to save
+# crawl budget; English has no locale prefix, es/fr/de do (/es/dashboard).
+# Same list as ui-freeserp-v2/app/robots.ts (minus marketing-only paths).
 User-agent: *
-Allow: /
+Disallow: /dashboard
+Disallow: /flow
+Disallow: /billing
+Disallow: /share/
+Disallow: /es/dashboard
+Disallow: /es/flow
+Disallow: /es/billing
+Disallow: /es/share/
+Disallow: /fr/dashboard
+Disallow: /fr/flow
+Disallow: /fr/billing
+Disallow: /fr/share/
+Disallow: /de/dashboard
+Disallow: /de/flow
+Disallow: /de/billing
+Disallow: /de/share/
+
+# Third-party SEO-index crawlers we get nothing from (Majestic, Moz, Ahrefs), and
+# Chinese search crawlers (Sogou, Yisou), which may ignore this: a Vercel firewall
+# rule denying their user agents is the actual block.
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: Sogou web spider
+Disallow: /
+
+User-agent: YisouSpider
+Disallow: /

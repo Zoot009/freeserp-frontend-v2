@@ -53,7 +53,8 @@ const MAX_KEYWORDS_PER_REQUEST = 100
 const MAX_ROWS_PER_REQUEST = 200
 
 // Same figure the project page quotes. Only feeds the engine picker's hint.
-const FREE_DAILY_CHECKS = 10
+// Only a fallback until /api/usage answers; production's free plan allows 3.
+const FREE_DAILY_CHECKS = 3
 
 type ProjectOption = { id: string; name: string; domain: string }
 

@@ -2809,13 +2809,13 @@ function PaywallSection({ children }: { children: React.ReactNode }) {
 
             <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
               <Button asChild size="sm" className="gap-2">
-                <Link href="/auth/signup">
+                <Link href="/signup">
                   {t("signUpFree")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </Button>
               <Button asChild size="sm" variant="outline">
-                <Link href="/auth/signin">{t("signIn")}</Link>
+                <Link href="/login">{t("signIn")}</Link>
               </Button>
             </div>
 
@@ -4219,7 +4219,7 @@ export function AuditReportResults({
   function handleShare() {
     // Creating a share link requires an account — send guests to sign in first.
     if (authStatus !== "authenticated") {
-      router.push(`/auth/signin?callbackUrl=${encodeURIComponent(`/audit/${report.id}`)}`)
+      router.push(`/login?next=${encodeURIComponent(`/audit/${report.id}`)}`)
       return
     }
     setShareOpen(true)
@@ -4757,7 +4757,7 @@ export function AuditReportResults({
               </p>
               <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-center">
                 <Button asChild>
-                  <Link href="/auth/signin" className="gap-2">
+                  <Link href="/login" className="gap-2">
                     {t("getStartedFree")}
                     <ArrowRight className="h-4 w-4" />
                   </Link>
