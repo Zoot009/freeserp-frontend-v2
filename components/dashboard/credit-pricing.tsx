@@ -704,7 +704,11 @@ function AddFunds({
         </button>
         {valid && (
           <span className="text-[12.5px] text-muted-foreground">
-            {t("topupGets", { credits: formatCredits(dollars * topup.creditsPerDollar) })}
+            {t("topupGets", {
+              credits: formatCredits(dollars * topup.creditsPerDollar),
+              // Same arithmetic as the webhook's grant (purchase time + expiryMonths).
+              until: new Date(new Date().setUTCMonth(new Date().getUTCMonth() + topup.expiryMonths)),
+            })}
           </span>
         )}
       </div>

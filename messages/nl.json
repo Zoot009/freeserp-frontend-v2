@@ -240,7 +240,7 @@
     "topupAmount": "Bedrag",
     "topupLimits": "Minimaal {min}, tot {max}",
     "topupButton": "{amount} opwaarderen",
-    "topupGets": "= {credits} credits",
+    "topupGets": "= {credits} credits, geldig tot {until, date, medium}",
     "planLite": "Lite",
     "whoLite": "Alle tools, voor licht gebruik",
     "annualOnly": "Alleen jaarlijks",

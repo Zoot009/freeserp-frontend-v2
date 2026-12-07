@@ -1748,7 +1748,7 @@
     "topupAmount": "Betrag",
     "topupLimits": "Mindestens {min}, höchstens {max}",
     "topupButton": "{amount} aufladen",
-    "topupGets": "= {credits} Credits",
+    "topupGets": "= {credits} Credits, gültig bis {until, date, medium}",
     "planLite": "Lite",
     "whoLite": "Alle Tools, für leichte Nutzung",
     "annualOnly": "Nur jährlich",

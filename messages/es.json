@@ -1748,7 +1748,7 @@
     "topupAmount": "Importe",
     "topupLimits": "Mínimo {min}, hasta {max}",
     "topupButton": "Recargar {amount}",
-    "topupGets": "= {credits} créditos",
+    "topupGets": "= {credits} créditos, válidos hasta el {until, date, medium}",
     "planLite": "Lite",
     "whoLite": "Todas las herramientas, para uso ligero",
     "annualOnly": "Solo anual",

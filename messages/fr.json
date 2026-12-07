@@ -1748,7 +1748,7 @@
     "topupAmount": "Montant",
     "topupLimits": "Minimum {min}, jusqu’à {max}",
     "topupButton": "Recharger {amount}",
-    "topupGets": "= {credits} crédits",
+    "topupGets": "= {credits} crédits, valables jusqu’au {until, date, medium}",
     "planLite": "Lite",
     "whoLite": "Tous les outils, pour un usage léger",
     "annualOnly": "Annuel uniquement",
