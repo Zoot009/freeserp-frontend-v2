@@ -114,7 +114,7 @@ export default function SharedMapsAuditPage() {
           </div>
 
           <ReportHero data={data} onOpenPlan={() => openTab("plan")} />
-          <Tabs active={tab} onChange={openTab} counts={tabCounts(data)} />
+          <Tabs active={tab} onChange={openTab} counts={tabCounts(data)} hidden={data.aiPlan?.version === 2 ? [] : ["ai-plan"]} />
           <ReportSections data={data} tab={tab} printAll={printAll} onOpen={openTab} />
 
           <p className="text-[11px] leading-relaxed text-muted-foreground">

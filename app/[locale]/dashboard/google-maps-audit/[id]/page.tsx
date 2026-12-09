@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
+import { useLocale } from "next-intl"
 import Link from "next/link"
 import { ArrowLeft, ExternalLink, FileJson, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { downloadJSON } from "@/lib/csv"
+import { notifyCreditsChanged } from "@/lib/credits"
 import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
 import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
 import { Button } from "@/components/ui/button"
@@ -72,6 +74,11 @@ export default function GoogleMapsAuditReportPage() {
   const [tab, setTab] = useState<TabKey>("overview")
   const [shareOpen, setShareOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const locale = useLocale()
+  const [aiStarting, setAiStarting] = useState(false)
+  const [aiError, setAiError] = useState("")
+  // While waiting on an AI plan: the generatedAt of the plan there was before (null = none). Undefined = not waiting.
+  const aiWaitRef = useRef<string | null | undefined>(undefined)
   // Print / PDF lays out the whole report, not just the open tab.
   const { printAll, print } = usePrintAll()
   // One poll chain at a time: leaving the page or switching audit bumps the generation, so an in-flight poll drops its
@@ -111,7 +118,13 @@ export default function GoogleMapsAuditReportPage() {
       failuresRef.current = 0
       setError("")
       setData(res)
-      if (isRunning(res.audit.status)) pollTimerRef.current = setTimeout(() => load(gen), POLL_MS)
+      if (aiWaitRef.current !== undefined && !res.aiPlanPending) {
+        // Done: a plan that didn't change means it failed, and its credits came back.
+        if ((res.aiPlan?.generatedAt ?? null) === aiWaitRef.current) setAiError("The AI couldn't write a plan this time, and you weren't charged. Please try again.")
+        aiWaitRef.current = undefined
+        notifyCreditsChanged()
+      }
+      if (isRunning(res.audit.status) || res.aiPlanPending) pollTimerRef.current = setTimeout(() => load(gen), POLL_MS)
     } catch (err) {
       if (gen !== pollGenRef.current) return
       // A 4xx (not found, no access) won't change by asking again; a 5xx or network blip might.
@@ -143,6 +156,25 @@ export default function GoogleMapsAuditReportPage() {
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : "Couldn't start the audit. Please try again.")
       setStarting(null)
+    }
+  }
+
+  /** Starts the AI plan (charged), then polls the report until it lands. */
+  const generatePlan = async () => {
+    if (!data || aiStarting || data.aiPlanPending) return
+    setAiStarting(true)
+    setAiError("")
+    try {
+      await api.post(`/api/gbp-audit/${id}/ai-plan`, { locale })
+      notifyCreditsChanged()
+      aiWaitRef.current = data.aiPlan?.generatedAt ?? null
+      setData((d) => (d ? { ...d, aiPlanPending: true } : d))
+      clearTimeout(pollTimerRef.current)
+      pollTimerRef.current = setTimeout(() => load(++pollGenRef.current), POLL_MS)
+    } catch (err) {
+      setAiError(err instanceof Error && err.message ? err.message : "Couldn't start the AI plan. Please try again.")
+    } finally {
+      setAiStarting(false)
     }
   }
 
@@ -257,6 +289,7 @@ export default function GoogleMapsAuditReportPage() {
               onOpen={openTab}
               onCheckKeyword={guard((k: string) => start("keyword", k))}
               checking={starting === "keyword"}
+              aiPlan={{ generate: guard(generatePlan), pending: aiStarting || !!data.aiPlanPending, error: aiError }}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Data from Google via DataForSEO, fetched {new Date(facts.fetchedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}

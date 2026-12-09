@@ -248,6 +248,34 @@ export type DirectoryRow = {
 
 export type PastAudit = { id: string; score: number | null; createdAt: string }
 
+/** The AI's solution to one open task of the AI Optimization Plan (backend: gbp-audit/aiPlan.ts). */
+export type AiPlanSolution = {
+  priority: Priority
+  /** Why, quoting this audit's numbers. */
+  why: string
+  steps: string[]
+  effort: string
+  impact: Priority
+  impactNote: string
+  /** Text to paste into the profile as-is. */
+  paste: { kind: "description" | "categories" | "services" | "review_reply" | "text"; label: string; text: string }[]
+}
+
+/** One task of the plan's fixed checklist. Its status and `found` are the audit's, never the AI's. */
+export type AiPlanTask = {
+  id: string
+  title: string
+  what: string
+  /** The audit checks that decide it. */
+  checks: string[]
+  status: CheckStatus | "manual"
+  found: string | null
+  /** null when done, or when the AI gave none (the audit's own fix is shown instead). */
+  solution: AiPlanSolution | null
+}
+
+export type AiPlan = { version: 2; generatedAt: string; locale: string; model: string; summary: string; tasks: AiPlanTask[] }
+
 export type GbpAuditResponse = {
   audit: {
     id: string
@@ -266,6 +294,10 @@ export type GbpAuditResponse = {
   }
   facts: Facts | null
   report: Report | null
+  /** The AI Optimization Plan, once the owner has generated one. Absent on the demo. */
+  aiPlan?: AiPlan | null
+  /** One is being written: poll until this is false. */
+  aiPlanPending?: boolean
   previous: PastAudit | null
   others: PastAudit[]
   /** The shared view only: the competitors' grids, which a visitor can't ask Maps Tracker for. */

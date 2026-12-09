@@ -9,8 +9,9 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import Link from "next/link"
-import { AlertCircle, AlertTriangle, BadgeCheck, Camera, CheckCircle2, CircleDashed, ExternalLink, Globe, Link2, MapPin, MessageSquare, Phone, Search, Star, Store, XCircle, type LucideIcon } from "lucide-react"
+import { AlertCircle, AlertTriangle, BadgeCheck, Camera, CheckCircle2, CircleDashed, ExternalLink, Globe, Link2, MapPin, MessageSquare, Phone, Search, Sparkles, Star, Store, XCircle, type LucideIcon } from "lucide-react"
 import { Pitch } from "@/components/report-builder/pitch"
+import { CopyButton } from "@/components/gmb/business-form"
 import { gradeStroke, sectionScoreToGrade } from "@/components/page-audit/audit-ui"
 import { formatDistance, rankColor, type DistanceUnit } from "@/components/maps-tracker/grid"
 import { useCompetitors } from "@/components/maps-tracker/use-competitors"
@@ -38,6 +39,8 @@ import {
   gaps,
   mapsResults,
   type Contender,
+  type AiPlan,
+  type AiPlanTask,
   type AuditStep,
   type CategoryKey,
   type Business,
@@ -446,7 +449,7 @@ export function Progress({ step }: { step: AuditStep | null }) {
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 
-export type TabKey = "overview" | "profile" | "reviews" | "rankings" | "website" | "citations" | "plan"
+export type TabKey = "overview" | "profile" | "reviews" | "rankings" | "website" | "citations" | "plan" | "ai-plan"
 export const TABS: { key: TabKey; label: string }[] = [
   { key: "overview", label: "Overview" },
   { key: "profile", label: "Profile audit" },
@@ -455,12 +458,23 @@ export const TABS: { key: TabKey; label: string }[] = [
   { key: "website", label: "Website" },
   { key: "citations", label: "Local citations" },
   { key: "plan", label: "Action plan" },
+  { key: "ai-plan", label: "AI plan" },
 ]
 
-export function Tabs({ active, onChange, counts }: { active: TabKey; onChange: (t: TabKey) => void; counts: Partial<Record<TabKey, number>> }) {
+export function Tabs({
+  active,
+  onChange,
+  counts,
+  hidden = [],
+}: {
+  active: TabKey
+  onChange: (t: TabKey) => void
+  counts: Partial<Record<TabKey, number>>
+  hidden?: TabKey[]
+}) {
   return (
     <nav className="flex gap-6 overflow-x-auto overflow-y-hidden border-b border-border [scrollbar-width:none] print:hidden [&::-webkit-scrollbar]:hidden" role="tablist">
-      {TABS.map(({ key, label }) => (
+      {TABS.filter((t) => !hidden.includes(t.key)).map(({ key, label }) => (
         <button
           key={key}
           type="button"
@@ -1467,6 +1481,7 @@ export function ReportSections({
   onOpen,
   onCheckKeyword,
   checking,
+  aiPlan,
 }: {
   data: GbpAuditResponse
   tab: TabKey
@@ -1474,10 +1489,12 @@ export function ReportSections({
   onOpen: (t: TabKey) => void
   onCheckKeyword?: (keyword: string) => void
   checking?: boolean
+  /** The owner's controls for the AI plan; without them (the shared link) it is read-only. */
+  aiPlan?: AiPlanActions
 }) {
   const facts = data.facts!
   const report = data.report!
-  const keys = printAll ? TABS.map((t) => t.key) : [tab]
+  const keys = printAll ? TABS.map((t) => t.key).filter((k) => k !== "ai-plan" || aiPlanOf(data)) : [tab]
   return (
     <>
       {keys.map((k, i) => (
@@ -1496,6 +1513,7 @@ export function ReportSections({
             </>
           )}
           {k === "plan" && <ProfilePlan report={report} />}
+          {k === "ai-plan" && <AiPlanSection data={data} actions={aiPlan} onOpen={onOpen} />}
         </section>
       ))}
     </>
@@ -1883,6 +1901,239 @@ function PlanSummary({ report }: { report: Report }) {
         })}
       </ol>
     </Panel>
+  )
+}
+
+// ── AI plan ──────────────────────────────────────────────────────────────────
+
+export type AiPlanActions = { generate: () => void; pending: boolean; error: string }
+
+const IMPACT_LABEL: Record<Priority, string> = { high: "High impact", medium: "Medium impact", low: "Low impact" }
+
+/** A task's solution as plain text, to paste into an email, a doc or a task list. */
+const taskText = (t: AiPlanTask) =>
+  t.solution
+    ? [
+        `${t.title} (${PRIORITY_LABEL[t.solution.priority].toLowerCase()} priority, ${t.solution.effort})`,
+        t.solution.why,
+        ...t.solution.steps.map((step, i) => `${i + 1}. ${step}`),
+        ...t.solution.paste.flatMap((p) => ["", `${p.label}:`, p.text]),
+      ].join("\n")
+    : ""
+
+/** The plan, when it is the checklist shape (an early, unreleased shape is treated as none). */
+const aiPlanOf = (data: GbpAuditResponse): AiPlan | null => (data.aiPlan?.version === 2 ? data.aiPlan : null)
+
+/**
+ * The AI Optimization Plan: the team's 36-task Google Business Profile
+ * checklist (backend gbp-audit/aiPlan.ts), each task's status from the audit
+ * and, for the open ones, the AI's solution for this business, by priority.
+ * The owner generates it on request (charged, again on regenerate); the shared
+ * link shows it read-only.
+ */
+export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditResponse; actions?: AiPlanActions; onOpen?: (t: TabKey) => void }) {
+  const plan = aiPlanOf(data)
+  const { rates } = useCreditRates()
+  const credits = quoteCredits(rates, CREDIT_ACTION_KEYS.gbpAiPlan)
+  const cost = credits != null ? ` · ${credits} credits` : ""
+  const checks = new Map((data.report?.checks ?? []).map((c) => [c.id, c]))
+  // A check's full fix is on the Action plan tab.
+  const jump = onOpen
+    ? (id: string) => {
+        onOpen("plan")
+        setTimeout(() => document.getElementById(`fix-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 50)
+      }
+    : undefined
+  const button = actions && (
+    <button type="button" className={`${plan ? heroButton : heroButtonPrimary} print:hidden`} onClick={actions.generate} disabled={actions.pending}>
+      <Sparkles className={`h-3.5 w-3.5 ${actions.pending ? "animate-pulse" : ""}`} />
+      {actions.pending ? "Writing your plan…" : plan ? `Regenerate${cost}` : `Generate AI plan${cost}`}
+    </button>
+  )
+  const hint = "Each task's status comes from this audit; the solutions are written by AI for this business. Read them through before you publish anything."
+  const status = (
+    <>
+      {actions?.error && <Alarm>{actions.error}</Alarm>}
+      {actions?.pending && <p className="text-xs text-muted-foreground print:hidden">This can take a minute or two. You can look at other tabs meanwhile.</p>}
+    </>
+  )
+
+  if (!plan) {
+    return (
+      <Panel title="AI Optimization Plan" hint={hint}>
+        <div className="space-y-3 text-[13px] leading-relaxed">
+          {actions ? (
+            <p className="text-muted-foreground">
+              An AI works through the 36-task Google Business Profile checklist for {data.facts?.business.name ?? "this business"}: for every task still open, why it
+              matters (with this audit&apos;s numbers), the steps, how much it matters, and text ready to paste into your profile.
+            </p>
+          ) : (
+            <p className="text-muted-foreground">No AI plan has been written for this audit.</p>
+          )}
+          {button}
+          {status}
+        </div>
+      </Panel>
+    )
+  }
+
+  const open = plan.tasks.filter((t) => t.status !== "pass")
+  const solved = open.filter((t) => t.solution)
+  const unsolved = open.filter((t) => !t.solution)
+  const done = plan.tasks.filter((t) => t.status === "pass")
+  const byPriority = (["high", "medium", "low"] as const)
+    .map((priority) => ({ priority, tasks: solved.filter((t) => t.solution!.priority === priority) }))
+    .filter((g) => g.tasks.length > 0)
+  return (
+    <div className="space-y-5">
+      <Panel
+        title="AI Optimization Plan"
+        hint={hint}
+        meta={
+          <>
+            <span>Written {new Date(plan.generatedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
+            {button}
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[13px] leading-relaxed">{plan.summary}</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              <b className="text-foreground">{done.length}</b> of {plan.tasks.length} tasks done · <b className="text-foreground">{open.length}</b> to do
+            </p>
+            <span className="print:hidden">
+              <CopyButton
+                label="Copy plan"
+                text={[plan.summary, ...byPriority.flatMap((g) => g.tasks.map(taskText))].join("\n\n")}
+              />
+            </span>
+          </div>
+          {status}
+        </div>
+      </Panel>
+      {byPriority.map(({ priority, tasks }) => (
+        <Panel key={priority} title={`${PRIORITY_LABEL[priority]} priority`} meta={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`} flush>
+          <ol className="divide-y divide-border">
+            {tasks.map((t) => (
+              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump} />
+            ))}
+          </ol>
+        </Panel>
+      ))}
+      {unsolved.length > 0 && (
+        <Panel title="Also to do" hint="Open tasks the AI didn't write a solution for. The audit's own fix is shown instead." flush>
+          <ol className="divide-y divide-border">
+            {unsolved.map((t) => (
+              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump} />
+            ))}
+          </ol>
+        </Panel>
+      )}
+      {done.length > 0 && (
+        <Panel title="Already done" meta={`${done.length} ${done.length === 1 ? "task" : "tasks"}`} flush>
+          <ul className="divide-y divide-border">
+            {done.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px] print:break-inside-avoid">
+                <span className="inline-flex items-center gap-2">
+                  <StatusIcon status="pass" />
+                  <b className="font-medium">{t.title}</b>
+                </span>
+                {t.found && <span className="text-xs text-muted-foreground">{t.found}</span>}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+    </div>
+  )
+}
+
+/** One open task: what the audit found, then the AI's solution, or the audit's own fix when there is none. */
+function AiPlanRow({ task, checks, onJump }: { task: AiPlanTask; checks: Map<string, Check>; onJump?: (id: string) => void }) {
+  const s = task.solution
+  const linked = task.checks.map((id) => checks.get(id)).filter((c): c is Check => !!c && !c.manual && c.status !== "pass")
+  return (
+    <li className="space-y-2.5 px-4 py-4 text-[13px] print:break-inside-avoid">
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusIcon status={task.status === "manual" ? "unknown" : task.status} />
+          <b className="font-medium">{task.title}</b>
+          {s && <PriorityBadge priority={s.priority} />}
+          {s && (
+            <span className="text-xs text-muted-foreground">
+              {s.effort} · {IMPACT_LABEL[s.impact]}
+            </span>
+          )}
+          {s && (
+            <span className="ml-auto print:hidden">
+              <CopyButton text={taskText(task)} />
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {task.what}
+          {task.found && (
+            <>
+              {" "}
+              · Found: <span className="text-foreground">{task.found}</span>
+            </>
+          )}
+          {task.status === "manual" && " · Check this in your profile"}
+        </p>
+      </div>
+      {s ? (
+        <>
+          <p className="leading-relaxed text-muted-foreground">{s.why}</p>
+          <ol className="list-decimal space-y-1 pl-5 leading-relaxed">
+            {s.steps.map((step, i) => (
+              <li key={i}>{step}</li>
+            ))}
+          </ol>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            <span className="font-medium text-foreground">Expected impact:</span> {s.impactNote}
+          </p>
+          {s.paste.map((p, i) => (
+            <div key={i} className="rounded-lg bg-muted/50 px-3 py-2">
+              <div className="mb-1 flex items-center justify-between gap-3 text-xs font-medium text-muted-foreground">
+                {p.label}
+                <span className="print:hidden">
+                  <CopyButton text={p.text} />
+                </span>
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed">{p.text}</p>
+            </div>
+          ))}
+        </>
+      ) : (
+        <ul className="space-y-1 leading-relaxed">
+          {[...new Set(task.checks.map((id) => checks.get(id)?.fix).filter((f): f is string => !!f))].map((fix) => (
+            <li key={fix}>{fix}</li>
+          ))}
+        </ul>
+      )}
+      {linked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          In the audit:
+          {linked.map((c) =>
+            onJump ? (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => onJump(c.id)}
+                className="rounded-full border border-border bg-card px-2.5 py-0.5 font-medium transition-colors hover:border-brand hover:text-brand"
+              >
+                {c.label}
+              </button>
+            ) : (
+              <span key={c.id} className="rounded-full border border-border px-2.5 py-0.5">
+                {c.label}
+              </span>
+            ),
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 
@@ -2414,5 +2665,6 @@ export function tabCounts(data: GbpAuditResponse): Partial<Record<TabKey, number
     profile: findings.filter((f) => f.category !== "website" && f.category !== "citations").length,
     website: findings.filter((f) => f.category === "website").length,
     citations: data.facts?.citations?.sites.filter((s) => s.status === "missing").length ?? 0,
+    "ai-plan": aiPlanOf(data)?.tasks.filter((t) => t.status !== "pass").length ?? 0,
   }
 }

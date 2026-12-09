@@ -96,6 +96,7 @@ export const CREDIT_ACTION_KEYS = {
   llmPromptSample: "llm.prompt.sample",
   aeoAudit: "aeo.audit",
   gbpAudit: "gbp.audit",
+  gbpAiPlan: "gbp.audit.ai_plan",
   adsAnalysis: "ads.analysis",
   gmbOptimize: "gmb.optimize",
   gmbPost: "gmb.post",
