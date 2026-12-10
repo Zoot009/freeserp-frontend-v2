@@ -17,6 +17,7 @@ export function BusinessForm({
   busyLabel,
   cta,
   costs,
+  initial,
   onSubmit,
 }: {
   keyword?: "required" | "optional" | "none"
@@ -25,10 +26,12 @@ export function BusinessForm({
   cta: string
   /** The price line under the form. */
   costs?: ReactNode
+  /** Prefills the form, e.g. from a link in an audit's AI plan. */
+  initial?: { url?: string; keyword?: string }
   onSubmit: (v: { url: string; keyword: string }) => void
 }) {
-  const [url, setUrl] = useState("")
-  const [kw, setKw] = useState("")
+  const [url, setUrl] = useState(initial?.url ?? "")
+  const [kw, setKw] = useState(initial?.keyword ?? "")
   const [problem, setProblem] = useState("")
   const submit = () => {
     if (busy) return

@@ -945,9 +945,36 @@ export function ProfileAudit({ facts, report }: { facts: Facts; report: Report }
   )
 }
 
-function Tag({ children, primary = false }: { children: ReactNode; primary?: boolean }) {
-  return <span className={`rounded-[5px] px-2 py-0.5 text-xs ${primary ? "bg-brand-soft font-medium text-brand" : "bg-muted"}`}>{children}</span>
+function Tag({ children, primary = false, missing = false }: { children: ReactNode; primary?: boolean; missing?: boolean }) {
+  const tone = missing ? "bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300" : primary ? "bg-brand-soft text-brand" : "bg-muted"
+  return (
+    <span className={`rounded-[5px] px-2 py-0.5 text-xs ${tone} ${primary ? "font-medium" : ""}`} title={missing ? "Not on your profile" : undefined}>
+      {children}
+    </span>
+  )
 }
+
+/** A profile's categories as tags, primary first. With `own`, the ones not on the audited profile are marked. */
+function CategoryTags({ primary, secondary, own }: { primary: string | null; secondary: string[]; own?: Set<string> }) {
+  const missing = (c: string) => !!own && !own.has(c.toLowerCase())
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {primary && (
+        <Tag primary missing={missing(primary)}>
+          {primary}
+        </Tag>
+      )}
+      {secondary.map((c) => (
+        <Tag key={c} missing={missing(c)}>
+          {c}
+        </Tag>
+      ))}
+      {!secondary.length && <span className="text-xs text-muted-foreground">No secondary categories</span>}
+    </span>
+  )
+}
+
+const ownCategories = (b: Business) => new Set([b.category, ...b.additionalCategories].filter((c): c is string => !!c).map((c) => c.toLowerCase()))
 
 // ── Reviews ──────────────────────────────────────────────────────────────────
 
@@ -1925,9 +1952,10 @@ const taskText = (t: AiPlanTask) =>
 const aiPlanOf = (data: GbpAuditResponse): AiPlan | null => (data.aiPlan?.version === 2 ? data.aiPlan : null)
 
 /**
- * The AI Optimization Plan: the team's 36-task Google Business Profile
- * checklist (backend gbp-audit/aiPlan.ts), each task's status from the audit
- * and, for the open ones, the AI's solution for this business, by priority.
+ * The AI Optimization Plan: the team's Google Business Profile checklist
+ * (backend gbp-audit/aiPlan.ts), each task's status from the audit and, for the
+ * open ones, the AI's solution for this business, by priority. A few done tasks
+ * (description, attributes, keyword strategy) still get a suggestion.
  * The owner generates it on request (charged, again on regenerate); the shared
  * link shows it read-only.
  */
@@ -1964,7 +1992,7 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
         <div className="space-y-3 text-[13px] leading-relaxed">
           {actions ? (
             <p className="text-muted-foreground">
-              An AI works through the 36-task Google Business Profile checklist for {data.facts?.business.name ?? "this business"}: for every task still open, why it
+              An AI works through the Google Business Profile checklist for {data.facts?.business.name ?? "this business"}: for every task still open, why it
               matters (with this audit&apos;s numbers), the steps, how much it matters, and text ready to paste into your profile.
             </p>
           ) : (
@@ -1981,6 +2009,10 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
   const solved = open.filter((t) => t.solution)
   const unsolved = open.filter((t) => !t.solution)
   const done = plan.tasks.filter((t) => t.status === "pass")
+  // Done tasks the AI still wrote a suggestion for get their own panel.
+  const suggested = done.filter((t) => t.solution)
+  const doneOnly = done.filter((t) => !t.solution)
+  const extra = (t: AiPlanTask) => <AiPlanExtra task={t} facts={data.facts} owner={!!actions} />
   const byPriority = (["high", "medium", "low"] as const)
     .map((priority) => ({ priority, tasks: solved.filter((t) => t.solution!.priority === priority) }))
     .filter((g) => g.tasks.length > 0)
@@ -2005,7 +2037,7 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
             <span className="print:hidden">
               <CopyButton
                 label="Copy plan"
-                text={[plan.summary, ...byPriority.flatMap((g) => g.tasks.map(taskText))].join("\n\n")}
+                text={[plan.summary, ...byPriority.flatMap((g) => g.tasks.map(taskText)), ...suggested.map(taskText)].join("\n\n")}
               />
             </span>
           </div>
@@ -2016,7 +2048,9 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
         <Panel key={priority} title={`${PRIORITY_LABEL[priority]} priority`} meta={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`} flush>
           <ol className="divide-y divide-border">
             {tasks.map((t) => (
-              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump} />
+              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
+                {extra(t)}
+              </AiPlanRow>
             ))}
           </ol>
         </Panel>
@@ -2025,15 +2059,28 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
         <Panel title="Also to do" hint="Open tasks the AI didn't write a solution for. The audit's own fix is shown instead." flush>
           <ol className="divide-y divide-border">
             {unsolved.map((t) => (
-              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump} />
+              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
+                {extra(t)}
+              </AiPlanRow>
             ))}
           </ol>
         </Panel>
       )}
-      {done.length > 0 && (
-        <Panel title="Already done" meta={`${done.length} ${done.length === 1 ? "task" : "tasks"}`} flush>
+      {suggested.length > 0 && (
+        <Panel title="Suggestions" hint="Tasks this profile already passes, with the AI's ideas to go further." flush>
+          <ol className="divide-y divide-border">
+            {suggested.map((t) => (
+              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
+                {extra(t)}
+              </AiPlanRow>
+            ))}
+          </ol>
+        </Panel>
+      )}
+      {doneOnly.length > 0 && (
+        <Panel title="Already done" meta={`${doneOnly.length} ${doneOnly.length === 1 ? "task" : "tasks"}`} flush>
           <ul className="divide-y divide-border">
-            {done.map((t) => (
+            {doneOnly.map((t) => (
               <li key={t.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px] print:break-inside-avoid">
                 <span className="inline-flex items-center gap-2">
                   <StatusIcon status="pass" />
@@ -2049,8 +2096,8 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
   )
 }
 
-/** One open task: what the audit found, then the AI's solution, or the audit's own fix when there is none. */
-function AiPlanRow({ task, checks, onJump }: { task: AiPlanTask; checks: Map<string, Check>; onJump?: (id: string) => void }) {
+/** One open task: what the audit found, then the AI's solution, or the audit's own fix when there is none. `children`: what the audit adds to it. */
+function AiPlanRow({ task, checks, onJump, children }: { task: AiPlanTask; checks: Map<string, Check>; onJump?: (id: string) => void; children?: ReactNode }) {
   const s = task.solution
   const linked = task.checks.map((id) => checks.get(id)).filter((c): c is Check => !!c && !c.manual && c.status !== "pass")
   return (
@@ -2112,6 +2159,7 @@ function AiPlanRow({ task, checks, onJump }: { task: AiPlanTask; checks: Map<str
           ))}
         </ul>
       )}
+      {children}
       {linked.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           In the audit:
@@ -2135,6 +2183,41 @@ function AiPlanRow({ task, checks, onJump }: { task: AiPlanTask; checks: Map<str
       )}
     </li>
   )
+}
+
+/** What the audit adds under an AI plan task: the competitors' categories, or the Post Creator for the keyword (owner only). */
+function AiPlanExtra({ task, facts, owner }: { task: AiPlanTask; facts: Facts | null; owner: boolean }) {
+  if (!facts) return null
+  const rivals = facts.competitorProfiles
+  if ((task.id === "competitor_keyword_gaps" || task.id === "additional_categories") && rivals?.length) {
+    const own = ownCategories(facts.business)
+    return (
+      <div className="space-y-2 rounded-lg bg-muted/50 px-3 py-2.5 text-xs">
+        <div className="font-medium text-muted-foreground">
+          What your top competitors use: primary category first, then their secondary categories. <span className="font-normal">Marked: not on your profile.</span>
+        </div>
+        {rivals.map((r) => (
+          <div key={`${r.rank}-${r.title}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-medium">
+              #{r.rank} {r.title}
+            </span>
+            <CategoryTags primary={r.category} secondary={r.additionalCategories} own={own} />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  const keyword = facts.keyword ?? facts.visibility?.keyword
+  if (task.id === "keyword_relevance" && owner && keyword) {
+    const url = facts.business.mapsUrl
+    return (
+      <Link href={`/dashboard/gmb/post-creator?${new URLSearchParams({ keyword, ...(url && { url }) })}`} className={`${LINK} inline-flex items-center gap-1.5`}>
+        <Sparkles className="h-3.5 w-3.5" />
+        Write Google Posts for “{keyword}” with the Post Creator
+      </Link>
+    )
+  }
+  return null
 }
 
 /** Earlier audits of the same listing, to step back through. */
@@ -2579,9 +2662,10 @@ function RivalProfiles({ facts }: { facts: Facts }) {
     const n = dates.filter((d) => ref - Date.parse(d) <= 90 * 86_400_000).length
     return `${n}${n === requested ? "+" : ""}`
   }
+  const yours = ownCategories(b)
   const own = facts.reviews ? in90(facts.reviews.items.map((r) => r.publishedAt).filter((d): d is string => !!d), facts.reviews.requested) : "—"
   const rows = [
-    { key: "you", title: `${b.name} (you)`, rating: b.rating, reviews: b.reviewCount, recent: own, photos: b.totalPhotos, categories: [b.category, ...b.additionalCategories].filter(Boolean) as string[] },
+    { key: "you", title: `${b.name} (you)`, rating: b.rating, reviews: b.reviewCount, recent: own, photos: b.totalPhotos, primary: b.category, secondary: b.additionalCategories, own: undefined },
     ...rivals.map((r) => ({
       key: `${r.rank}-${r.title}`,
       title: `#${r.rank} ${r.title}`,
@@ -2589,11 +2673,17 @@ function RivalProfiles({ facts }: { facts: Facts }) {
       reviews: r.reviewCount,
       recent: in90(r.reviewDates, r.reviewsRequested),
       photos: r.totalPhotos,
-      categories: [r.category, ...r.additionalCategories].filter(Boolean) as string[],
+      primary: r.category,
+      secondary: r.additionalCategories,
+      own: yours,
     })),
   ]
   return (
-    <Panel title="Competitors' profiles" hint="The top three businesses for the keyword, from their own listings: reviews gained in the last 90 days, photos and categories." flush>
+    <Panel
+      title="Competitors' profiles"
+      hint="The top three businesses for the keyword, from their own listings: reviews gained in the last 90 days, photos, and every category they use, primary first. Categories marked are ones your profile doesn't have."
+      flush
+    >
       <div className="overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse text-[13px]">
           <thead>
@@ -2603,7 +2693,7 @@ function RivalProfiles({ facts }: { facts: Facts }) {
               <th className={`${TH} w-20 text-right`}>Reviews</th>
               <th className={`${TH} w-24 text-right`}>New, 90d</th>
               <th className={`${TH} w-16 text-right`}>Photos</th>
-              <th className={TH}>Categories</th>
+              <th className={TH}>Primary &amp; secondary categories</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -2614,7 +2704,9 @@ function RivalProfiles({ facts }: { facts: Facts }) {
                 <td className={`${TD} text-right tabular-nums`}>{r.reviews?.toLocaleString() ?? "—"}</td>
                 <td className={`${TD} text-right tabular-nums`}>{r.recent}</td>
                 <td className={`${TD} text-right tabular-nums`}>{r.photos?.toLocaleString() ?? "—"}</td>
-                <td className={`${TD} text-muted-foreground`}>{r.categories.slice(0, 3).join(", ") || "—"}</td>
+                <td className={TD}>
+                  <CategoryTags primary={r.primary} secondary={r.secondary} own={r.own} />
+                </td>
               </tr>
             ))}
           </tbody>

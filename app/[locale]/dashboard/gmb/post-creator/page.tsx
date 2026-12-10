@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { use, useEffect, useState } from "react"
 import { PostCard } from "@/components/report-builder/post-card"
 import { BusinessCard, BusinessForm, ErrorBox, Waiting } from "@/components/gmb/business-form"
 import { CreditCost } from "@/components/dashboard/credit-cost"
@@ -11,7 +11,9 @@ type Result = Omit<PostSet, "status" | "ref" | "business">
 /** How often a photo being made is checked on. */
 const PHOTO_POLL_MS = 5_000
 
-export default function PostCreatorPage() {
+/** `?url=…&keyword=…` prefills the form (the GMB audit's AI plan links here). */
+export default function PostCreatorPage({ searchParams }: { searchParams: Promise<{ url?: string; keyword?: string }> }) {
+  const initial = use(searchParams)
   const { data, setData, busy, error, run } = useGmbRun<Result>("/api/gmb/posts")
   const [acting, setActing] = useState(false)
   const [actionError, setActionError] = useState<ReturnType<typeof errorOf> | null>(null)
@@ -53,6 +55,7 @@ export default function PostCreatorPage() {
       </div>
 
       <BusinessForm
+        initial={initial}
         busy={busy}
         busyLabel="Writing…"
         cta="Write posts"

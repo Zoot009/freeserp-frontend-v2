@@ -128,6 +128,8 @@ export type CompetitorProfile = {
   city?: string | null
   phone?: string | null
   website?: string | null
+  /** The attributes its listing sets. Absent on audits from before they were kept. */
+  attributes?: string[]
   lat?: number | null
   lng?: number | null
 }
@@ -258,7 +260,11 @@ export type AiPlanSolution = {
   impact: Priority
   impactNote: string
   /** Text to paste into the profile as-is. */
-  paste: { kind: "description" | "categories" | "services" | "review_reply" | "text"; label: string; text: string }[]
+  paste: {
+    kind: "description" | "categories" | "attributes" | "services" | "review_reply" | "post" | "reply_template" | "text"
+    label: string
+    text: string
+  }[]
 }
 
 /** One task of the plan's fixed checklist. Its status and `found` are the audit's, never the AI's. */
@@ -270,7 +276,7 @@ export type AiPlanTask = {
   checks: string[]
   status: CheckStatus | "manual"
   found: string | null
-  /** null when done, or when the AI gave none (the audit's own fix is shown instead). */
+  /** null when done (save a suggestion on a few tasks), or when the AI gave none (the audit's own fix is shown instead). */
   solution: AiPlanSolution | null
 }
 
