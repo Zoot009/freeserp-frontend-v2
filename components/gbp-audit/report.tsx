@@ -9,7 +9,7 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import Link from "next/link"
-import { AlertCircle, AlertTriangle, BadgeCheck, Camera, CheckCircle2, CircleDashed, ExternalLink, Globe, Link2, MapPin, MessageSquare, Phone, Search, Sparkles, Star, Store, XCircle, type LucideIcon } from "lucide-react"
+import { AlertCircle, AlertTriangle, BadgeCheck, Camera, CheckCircle2, ChevronRight, CircleDashed, ExternalLink, Globe, Link2, MapPin, MessageSquare, Phone, Search, Sparkles, Star, Store, XCircle, type LucideIcon } from "lucide-react"
 import { Pitch } from "@/components/report-builder/pitch"
 import { CopyButton } from "@/components/gmb/business-form"
 import { gradeStroke, sectionScoreToGrade } from "@/components/page-audit/audit-ui"
@@ -26,6 +26,7 @@ import {
   CACHE_DAYS,
   DAY_LABEL,
   PRIORITY_LABEL,
+  minutesOf,
   STATUS_LABEL,
   STEPS,
   fmtDay,
@@ -1962,6 +1963,9 @@ const aiPlanOf = (data: GbpAuditResponse): AiPlan | null => (data.aiPlan?.versio
 export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditResponse; actions?: AiPlanActions; onOpen?: (t: TabKey) => void }) {
   const plan = aiPlanOf(data)
   const { rates } = useCreditRates()
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined)
+  const [quick, setQuick] = useState(false)
+  const [showDone, setShowDone] = useState(false)
   const credits = quoteCredits(rates, CREDIT_ACTION_KEYS.gbpAiPlan)
   const cost = credits != null ? ` · ${credits} credits` : ""
   const checks = new Map((data.report?.checks ?? []).map((c) => [c.id, c]))
@@ -2006,195 +2010,265 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
   }
 
   const open = plan.tasks.filter((t) => t.status !== "pass")
-  const solved = open.filter((t) => t.solution)
-  const unsolved = open.filter((t) => !t.solution)
   const done = plan.tasks.filter((t) => t.status === "pass")
-  // Done tasks the AI still wrote a suggestion for get their own panel.
-  const suggested = done.filter((t) => t.solution)
   const doneOnly = done.filter((t) => !t.solution)
-  const extra = (t: AiPlanTask) => <AiPlanExtra task={t} facts={data.facts} owner={!!actions} />
-  const byPriority = (["high", "medium", "low"] as const)
-    .map((priority) => ({ priority, tasks: solved.filter((t) => t.solution!.priority === priority) }))
-    .filter((g) => g.tasks.length > 0)
+  const listed = plan.tasks.filter((t) => t.status !== "pass" || t.solution)
+  const shown = quick ? listed.filter((t) => (minutesOf(t.solution?.effort) ?? Infinity) <= QUICK_MINUTES) : listed
+  const groups = AI_PLAN_GROUPS.map((g) => ({ ...g, tasks: shown.filter((t) => planGroup(t) === g.key) })).filter((g) => g.tasks.length > 0)
+  const current = openId === undefined ? (groups[0]?.tasks[0]?.id ?? null) : openId
+  const minutes = open.reduce((n, t) => n + (minutesOf(t.solution?.effort) ?? 0), 0)
+  const segment = (on: boolean) =>
+    `rounded-[7px] px-3 py-1.5 text-[13px] font-medium transition-colors ${on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`
   return (
     <div className="space-y-5">
-      <Panel
-        title="AI Optimization Plan"
-        hint={hint}
-        meta={
-          <>
-            <span>Written {new Date(plan.generatedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
-            {button}
-          </>
-        }
-      >
-        <div className="space-y-3">
-          <p className="text-[13px] leading-relaxed">{plan.summary}</p>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
-              <b className="text-foreground">{done.length}</b> of {plan.tasks.length} tasks done · <b className="text-foreground">{open.length}</b> to do
-            </p>
-            <span className="print:hidden">
-              <CopyButton
-                label="Copy plan"
-                text={[plan.summary, ...byPriority.flatMap((g) => g.tasks.map(taskText)), ...suggested.map(taskText)].join("\n\n")}
-              />
-            </span>
-          </div>
-          {status}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="max-w-3xl space-y-2.5">
+          <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-tight">
+            AI Optimization Plan <InfoHint>{hint}</InfoHint>
+          </h2>
+          <p className="text-[15px] leading-relaxed text-foreground/85">{plan.summary}</p>
         </div>
-      </Panel>
-      {byPriority.map(({ priority, tasks }) => (
-        <Panel key={priority} title={`${PRIORITY_LABEL[priority]} priority`} meta={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`} flush>
-          <ol className="divide-y divide-border">
-            {tasks.map((t) => (
-              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
-                {extra(t)}
-              </AiPlanRow>
-            ))}
-          </ol>
-        </Panel>
-      ))}
-      {unsolved.length > 0 && (
-        <Panel title="Also to do" hint="Open tasks the AI didn't write a solution for. The audit's own fix is shown instead." flush>
-          <ol className="divide-y divide-border">
-            {unsolved.map((t) => (
-              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
-                {extra(t)}
-              </AiPlanRow>
-            ))}
-          </ol>
-        </Panel>
-      )}
-      {suggested.length > 0 && (
-        <Panel title="Suggestions" hint="Tasks this profile already passes, with the AI's ideas to go further." flush>
-          <ol className="divide-y divide-border">
-            {suggested.map((t) => (
-              <AiPlanRow key={t.id} task={t} checks={checks} onJump={jump}>
-                {extra(t)}
-              </AiPlanRow>
-            ))}
-          </ol>
-        </Panel>
-      )}
-      {doneOnly.length > 0 && (
-        <Panel title="Already done" meta={`${doneOnly.length} ${doneOnly.length === 1 ? "task" : "tasks"}`} flush>
-          <ul className="divide-y divide-border">
-            {doneOnly.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5 text-[13px] print:break-inside-avoid">
-                <span className="inline-flex items-center gap-2">
-                  <StatusIcon status="pass" />
-                  <b className="font-medium">{t.title}</b>
+        <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted-foreground">
+          <span>Written {new Date(plan.generatedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
+          <span className="print:hidden">
+            <CopyButton label="Copy plan" text={[plan.summary, ...listed.map(taskText).filter(Boolean)].join("\n\n")} />
+          </span>
+          {button}
+        </div>
+      </div>
+      {status}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          <b className="text-foreground">{open.length}</b> to do · <b className="text-foreground">{done.length}</b> done
+          {minutes > 0 && <> · about {hoursLabel(minutes)} of work in all</>}
+        </p>
+        <div className="flex gap-0.5 rounded-[9px] bg-muted p-[3px] print:hidden" role="group" aria-label="Which tasks to show">
+          <button type="button" aria-pressed={!quick} className={segment(!quick)} onClick={() => setQuick(false)}>
+            All tasks
+          </button>
+          <button type="button" aria-pressed={quick} className={segment(quick)} onClick={() => setQuick(true)}>
+            Quick wins · {QUICK_MINUTES} min or less
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-[10px] border border-border bg-card shadow-sm print:shadow-none">
+        {groups.length === 0 && <p className="px-4 py-4 text-[13px] text-muted-foreground">No task here takes {QUICK_MINUTES} minutes or less.</p>}
+        {groups.map((g, i) => (
+          <section key={g.key}>
+            <h3 className={`flex flex-wrap items-baseline gap-x-2.5 border-b border-border bg-muted/40 px-4 py-2.5 ${i > 0 ? "border-t" : ""}`}>
+              <span className="text-xs font-semibold uppercase tracking-wide">{g.name}</span>
+              <span className="text-xs font-normal text-muted-foreground">{g.hint}</span>
+            </h3>
+            <ol>
+              {g.tasks.map((t) => (
+                <AiPlanRow
+                  key={t.id}
+                  task={t}
+                  checks={checks}
+                  onJump={jump}
+                  open={current === t.id}
+                  onToggle={() => setOpenId(current === t.id ? null : t.id)}
+                  extra={aiPlanExtra(t, data.facts, !!actions)}
+                />
+              ))}
+            </ol>
+          </section>
+        ))}
+        {doneOnly.length > 0 && (
+          <div className="border-t border-border">
+            <button
+              type="button"
+              aria-expanded={showDone}
+              onClick={() => setShowDone(!showDone)}
+              className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+              <span className="min-w-0 flex-1 text-sm">
+                <b className="font-semibold">{doneOnly.length} already done</b>
+                <span className="text-muted-foreground">
+                  {" "}
+                  · {doneOnly.slice(0, 4).map((t) => shortTitle(t).toLowerCase()).join(", ")}
+                  {doneOnly.length > 4 && ` and ${doneOnly.length - 4} more`}
                 </span>
-                {t.found && <span className="text-xs text-muted-foreground">{t.found}</span>}
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+              </span>
+              <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform print:hidden ${showDone ? "rotate-90" : ""}`} aria-hidden />
+            </button>
+            <ul className={`${showDone ? "flex" : "hidden"} flex-wrap gap-1.5 px-4 pb-4 pl-[46px] print:flex`}>
+              {doneOnly.map((t) => (
+                <li key={t.id} title={t.found ?? undefined} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
+                  {t.title}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-/** One open task: what the audit found, then the AI's solution, or the audit's own fix when there is none. `children`: what the audit adds to it. */
-function AiPlanRow({ task, checks, onJump, children }: { task: AiPlanTask; checks: Map<string, Check>; onJump?: (id: string) => void; children?: ReactNode }) {
+/** The plan's list, in reading order: the AI's priorities, the open tasks it wrote nothing for, then the suggestions on done ones. */
+const AI_PLAN_GROUPS = [
+  { key: "high", name: "Do first", hint: "the biggest effect on your ranking" },
+  { key: "medium", name: "Then", hint: "the rest of the profile work" },
+  { key: "low", name: "When you can", hint: "polish and habits" },
+  { key: "fix", name: "Also to do", hint: "the audit's own fix, the AI wrote none" },
+  { key: "suggest", name: "Suggestions", hint: "already passing, ideas to go further" },
+] as const
+
+const planGroup = (t: AiPlanTask): (typeof AI_PLAN_GROUPS)[number]["key"] => (t.status === "pass" ? "suggest" : t.solution ? t.solution.priority : "fix")
+
+/** "45 minutes", "3 hours": the plan's total time, rounded to the half hour past the first. */
+const hoursLabel = (minutes: number) => {
+  if (minutes < 60) return `${Math.round(minutes)} minutes`
+  const h = Math.round(minutes / 30) / 2
+  return `${h} hour${h === 1 ? "" : "s"}`
+}
+
+/** What "Quick wins" keeps. */
+const QUICK_MINUTES = 15
+
+const DOT_STYLE: Record<AiPlanTask["status"], string> = {
+  fail: "bg-red-500",
+  warn: "bg-amber-500",
+  pass: "bg-green-600",
+  unknown: "ring-2 ring-inset ring-muted-foreground/60",
+  manual: "ring-2 ring-inset ring-muted-foreground/60",
+}
+
+/** "Logo check", "Team photos check (manual)" as a list reads them: "Logo", "Team photos". */
+const shortTitle = (t: AiPlanTask) => t.title.replace(/( check)?( \(manual\))?$/i, "")
+
+/** A step with its first word, the verb, in bold. */
+const withVerb = (step: string) => {
+  const at = step.indexOf(" ")
+  return at < 0 ? <b className="font-semibold">{step}</b> : (
+    <>
+      <b className="font-semibold">{step.slice(0, at)}</b>
+      {step.slice(at)}
+    </>
+  )
+}
+
+/**
+ * One task as one line (what the audit found, the time, the impact), opening
+ * on the why and the steps beside the text to paste. Shut rows still print open.
+ */
+function AiPlanRow({
+  task,
+  checks,
+  onJump,
+  open,
+  onToggle,
+  extra,
+}: {
+  task: AiPlanTask
+  checks: Map<string, Check>
+  onJump?: (id: string) => void
+  open: boolean
+  onToggle: () => void
+  /** What the audit adds beside the paste text. */
+  extra: ReactNode
+}) {
   const s = task.solution
   const linked = task.checks.map((id) => checks.get(id)).filter((c): c is Check => !!c && !c.manual && c.status !== "pass")
+  const fixes = [...new Set(task.checks.map((id) => checks.get(id)?.fix).filter((f): f is string => !!f))]
+  const side = !!s?.paste.length || !!extra
   return (
-    <li className="space-y-2.5 px-4 py-4 text-[13px] print:break-inside-avoid">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusIcon status={task.status === "manual" ? "unknown" : task.status} />
-          <b className="font-medium">{task.title}</b>
-          {s && <PriorityBadge priority={s.priority} />}
-          {s && (
-            <span className="text-xs text-muted-foreground">
-              {s.effort} · {IMPACT_LABEL[s.impact]}
-            </span>
-          )}
-          {s && (
-            <span className="ml-auto print:hidden">
-              <CopyButton text={taskText(task)} />
-            </span>
-          )}
-        </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {task.what}
-          {task.found && (
+    <li className={`border-b border-border last:border-b-0 print:break-inside-avoid ${open ? "bg-brand-soft/30" : ""}`}>
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-muted/40">
+        <span role="img" aria-label={task.status === "manual" ? "Check by hand" : STATUS_LABEL[task.status]} className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT_STYLE[task.status]}`} />
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+          <span className="text-sm font-semibold">{shortTitle(task)}</span>
+          <span className="text-[13px] text-muted-foreground">{task.status === "manual" ? "Check this in your profile" : task.found}</span>
+        </span>
+        {s && <span className="hidden whitespace-nowrap text-[13px] text-muted-foreground sm:inline">{s.effort}</span>}
+        {s && <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PRIORITY_STYLE[s.impact]}`}>{IMPACT_LABEL[s.impact]}</span>}
+        <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform print:hidden ${open ? "rotate-90" : ""}`} aria-hidden />
+      </button>
+      <div className={`${open ? "grid" : "hidden"} gap-6 px-4 pb-5 pt-1 print:grid sm:pl-[42px] ${side ? "md:grid-cols-2" : ""}`}>
+        <div className="space-y-3.5">
+          {s ? (
             <>
-              {" "}
-              · Found: <span className="text-foreground">{task.found}</span>
+              <p className="text-sm leading-relaxed text-foreground/80">{s.why}</p>
+              <ol className="space-y-2">
+                {s.steps.map((step, i) => (
+                  <li key={i} className="flex gap-2.5 text-sm leading-normal">
+                    <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand" aria-hidden>
+                      {i + 1}
+                    </span>
+                    <span>{withVerb(step)}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                <span className="font-medium text-foreground">Expected impact:</span> {s.impactNote}
+              </p>
             </>
+          ) : fixes.length ? (
+            <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
+              {fixes.map((fix) => (
+                <li key={fix}>{fix}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm leading-relaxed">{task.what}.</p>
           )}
-          {task.status === "manual" && " · Check this in your profile"}
-        </p>
-      </div>
-      {s ? (
-        <>
-          <p className="leading-relaxed text-muted-foreground">{s.why}</p>
-          <ol className="list-decimal space-y-1 pl-5 leading-relaxed">
-            {s.steps.map((step, i) => (
-              <li key={i}>{step}</li>
-            ))}
-          </ol>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            <span className="font-medium text-foreground">Expected impact:</span> {s.impactNote}
-          </p>
-          {s.paste.map((p, i) => (
-            <div key={i} className="rounded-lg bg-muted/50 px-3 py-2">
-              <div className="mb-1 flex items-center justify-between gap-3 text-xs font-medium text-muted-foreground">
-                {p.label}
-                <span className="print:hidden">
-                  <CopyButton text={p.text} />
-                </span>
-              </div>
-              <p className="whitespace-pre-wrap leading-relaxed">{p.text}</p>
+          {linked.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+              In the audit:
+              {linked.map((c) =>
+                onJump ? (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onJump(c.id)}
+                    className="rounded-full border border-border bg-card px-2.5 py-0.5 font-medium transition-colors hover:border-brand hover:text-brand"
+                  >
+                    {c.label}
+                  </button>
+                ) : (
+                  <span key={c.id} className="rounded-full border border-border px-2.5 py-0.5">
+                    {c.label}
+                  </span>
+                ),
+              )}
             </div>
-          ))}
-        </>
-      ) : (
-        <ul className="space-y-1 leading-relaxed">
-          {[...new Set(task.checks.map((id) => checks.get(id)?.fix).filter((f): f is string => !!f))].map((fix) => (
-            <li key={fix}>{fix}</li>
-          ))}
-        </ul>
-      )}
-      {children}
-      {linked.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          In the audit:
-          {linked.map((c) =>
-            onJump ? (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => onJump(c.id)}
-                className="rounded-full border border-border bg-card px-2.5 py-0.5 font-medium transition-colors hover:border-brand hover:text-brand"
-              >
-                {c.label}
-              </button>
-            ) : (
-              <span key={c.id} className="rounded-full border border-border px-2.5 py-0.5">
-                {c.label}
-              </span>
-            ),
           )}
         </div>
-      )}
+        {side && (
+          <div className="min-w-0 space-y-3">
+            {s?.paste.map((p, i) => (
+              <div key={i} className="rounded-lg border border-border bg-card">
+                <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
+                  <span className="text-xs font-semibold text-muted-foreground">{p.label}</span>
+                  <span className="print:hidden">
+                    <CopyButton text={p.text} />
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{p.text}</p>
+              </div>
+            ))}
+            {extra}
+          </div>
+        )}
+      </div>
     </li>
   )
 }
 
-/** What the audit adds under an AI plan task: the competitors' categories, or the Post Creator for the keyword (owner only). */
-function AiPlanExtra({ task, facts, owner }: { task: AiPlanTask; facts: Facts | null; owner: boolean }) {
+/** What the audit adds beside an AI plan task: the competitors' categories, or the Post Creator for the keyword (owner only). */
+function aiPlanExtra(task: AiPlanTask, facts: Facts | null, owner: boolean): ReactNode {
   if (!facts) return null
   const rivals = facts.competitorProfiles
   if ((task.id === "competitor_keyword_gaps" || task.id === "additional_categories") && rivals?.length) {
     const own = ownCategories(facts.business)
     return (
-      <div className="space-y-2 rounded-lg bg-muted/50 px-3 py-2.5 text-xs">
-        <div className="font-medium text-muted-foreground">
-          What your top competitors use: primary category first, then their secondary categories. <span className="font-normal">Marked: not on your profile.</span>
+      <div className="space-y-2 text-xs">
+        <div className="font-semibold text-muted-foreground">
+          What your top competitors use, primary first · <span className="rounded bg-amber-100 px-1.5 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300">marked</span> = not on yours
         </div>
         {rivals.map((r) => (
           <div key={`${r.rank}-${r.title}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -2213,7 +2287,7 @@ function AiPlanExtra({ task, facts, owner }: { task: AiPlanTask; facts: Facts | 
     return (
       <Link href={`/dashboard/gmb/post-creator?${new URLSearchParams({ keyword, ...(url && { url }) })}`} className={`${LINK} inline-flex items-center gap-1.5`}>
         <Sparkles className="h-3.5 w-3.5" />
-        Write Google Posts for “{keyword}” with the Post Creator
+        Write more Google Posts for “{keyword}” with the Post Creator
       </Link>
     )
   }

@@ -280,6 +280,18 @@ export type AiPlanTask = {
   solution: AiPlanSolution | null
 }
 
+/**
+ * An AI plan task's effort ("15 minutes", "1–2 hours", "30 min a week") in
+ * minutes, the upper end of a range; null when it doesn't say.
+ * ponytail: reads free text in en/es/fr/de; an effortMinutes field from the backend if it misreads.
+ */
+export function minutesOf(effort: string | null | undefined): number | null {
+  const m = effort?.match(/(\d+(?:[.,]\d+)?)\s*(min|h|hour|hora|heure|stund)/i)
+  if (!m) return null
+  const n = parseFloat(m[1]!.replace(",", "."))
+  return /^min/i.test(m[2]!) ? n : n * 60
+}
+
 export type AiPlan = { version: 2; generatedAt: string; locale: string; model: string; summary: string; tasks: AiPlanTask[] }
 
 export type GbpAuditResponse = {

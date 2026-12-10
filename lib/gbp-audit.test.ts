@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bestOf, contenders, findLeaderboardRow, gaps, rivalGrid, type Facts, type Grid } from "@/lib/gbp-audit"
+import { bestOf, contenders, findLeaderboardRow, gaps, minutesOf, rivalGrid, type Facts, type Grid } from "@/lib/gbp-audit"
 
 const row = (rank: number, title: string, reviewCount: number, rating: number, isTarget = false) => ({
   rank, title, reviewCount, rating, isTarget, cid: null, placeId: null, category: "Cafe", domain: null, website: null, address: null, imageUrl: null,
@@ -80,5 +80,22 @@ describe("competitors' grids", () => {
     expect(findLeaderboardRow(rows, { cid: "11", placeId: null, title: "Prairie" })?.name).toBe("Prairie Grounds")
     expect(findLeaderboardRow(rows, { cid: null, placeId: null, title: "third street " })?.name).toBe("Third Street")
     expect(findLeaderboardRow(rows, { cid: "99", placeId: null, title: "You" })).toBeNull()
+  })
+})
+
+describe("minutesOf", () => {
+  it("reads the AI's effort in minutes, the top of a range, in the plan's languages", () => {
+    expect(minutesOf("15 minutes")).toBe(15)
+    expect(minutesOf("30 min a week")).toBe(30)
+    expect(minutesOf("1–2 hours")).toBe(120)
+    expect(minutesOf("1.5 h")).toBe(90)
+    expect(minutesOf("2 horas")).toBe(120)
+    expect(minutesOf("1,5 Stunden")).toBe(90)
+    expect(minutesOf("10-15 minutos")).toBe(15)
+  })
+
+  it("is null when it doesn't say", () => {
+    expect(minutesOf("Ongoing")).toBeNull()
+    expect(minutesOf(undefined)).toBeNull()
   })
 })
