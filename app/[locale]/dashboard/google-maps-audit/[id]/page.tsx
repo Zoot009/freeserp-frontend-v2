@@ -4,14 +4,15 @@ import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useLocale } from "next-intl"
 import Link from "next/link"
-import { ArrowLeft, ExternalLink, FileJson, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
+import { ArrowLeft, Check, ChevronDown, Copy, ExternalLink, FileJson, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { downloadJSON } from "@/lib/csv"
-import { notifyCreditsChanged } from "@/lib/credits"
+import { CREDIT_ACTION_KEYS, notifyCreditsChanged, quoteCredits, useCreditRates } from "@/lib/credits"
 import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
 import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Alarm,
   heroButton,
@@ -35,13 +36,16 @@ import { MAPS_AUDIT_CREATE_HREF } from "@/lib/demo/maps-audit"
 // Consecutive failed polls (5xx / network) tolerated before giving up.
 const MAX_POLL_FAILURES = 5
 const POLL_MS = 3000
+// focus:text-foreground too: the base item pairs the brand-blue accent with white text, unreadable on bg-muted.
+const menuItem = "text-[13px] focus:bg-muted focus:text-foreground"
 
 /**
- * Everything behind the report, as one JSON file: the audit, every fact read from Google (profile, reviews,
- * posts, competitors' profiles, website, citations, searches), the scored report, and the rank grid's Maps
- * Tracker scan with the competitors' rankings at each point, which the report reads separately.
+ * Everything behind the report, as one JSON file: the AI Optimization Plan first (null on the demo, or when
+ * the AI couldn't write one), then the audit, every fact read from Google (profile, reviews, posts,
+ * competitors' profiles, website, citations, searches), the scored report, and the rank grid's Maps Tracker
+ * scan with the competitors' rankings at each point, which the report reads separately.
  */
-async function exportAudit(data: GbpAuditResponse) {
+async function auditJson(data: GbpAuditResponse) {
   const grid = data.facts?.grid
   let scan: Scan | null = null
   let competitors: CompetitorLeaderboard | null = null
@@ -51,13 +55,13 @@ async function exportAudit(data: GbpAuditResponse) {
     const keyword = scan?.keywords.find((k) => k.normalizedKeyword === grid.keyword) ?? scan?.keywords[0]
     if (keyword) competitors = await api.get<CompetitorLeaderboard>(`/api/maps-tracker/scans/${grid.scanId}/keywords/${keyword.id}/competitors`).catch(() => null)
   }
+  const { aiPlan = null, ...rest } = data
+  return { exportedAt: new Date().toISOString(), reportUrl: window.location.href.split("#")[0], aiPlan, ...rest, rankGrid: { scan, competitors } }
+}
+
+const jsonFileName = (data: GbpAuditResponse) => {
   const name = (data.facts?.business.name ?? data.audit.name ?? "business").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
-  downloadJSON(`google-maps-audit-${name || "business"}-${data.audit.createdAt.slice(0, 10)}.json`, {
-    exportedAt: new Date().toISOString(),
-    reportUrl: window.location.href.split("#")[0],
-    ...data,
-    rankGrid: { scan, competitors },
-  })
+  return `google-maps-audit-${name || "business"}-${data.audit.createdAt.slice(0, 10)}.json`
 }
 
 export default function GoogleMapsAuditReportPage() {
@@ -73,7 +77,13 @@ export default function GoogleMapsAuditReportPage() {
   const [starting, setStarting] = useState<"rerun" | "keyword" | null>(null)
   const [tab, setTab] = useState<TabKey>("overview")
   const [shareOpen, setShareOpen] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  // Copy / Export JSON: the one running. On an audit with no AI plan it writes one first (charged, planWait),
+  // and goes on once the plan lands or fails.
+  const [jsonAction, setJsonAction] = useState<"copy" | "export" | null>(null)
+  const [planWait, setPlanWait] = useState(false)
+  const [copyNote, setCopyNote] = useState("")
+  const { rates } = useCreditRates()
+  const aiCredits = quoteCredits(rates, CREDIT_ACTION_KEYS.gbpAiPlan)
   const locale = useLocale()
   const [aiStarting, setAiStarting] = useState(false)
   const [aiError, setAiError] = useState("")
@@ -178,7 +188,41 @@ export default function GoogleMapsAuditReportPage() {
     }
   }
 
+  const runJson = async (action: "copy" | "export", d: GbpAuditResponse) => {
+    try {
+      const json = await auditJson(d)
+      if (action === "export") return downloadJSON(jsonFileName(d), json)
+      await navigator.clipboard.writeText(JSON.stringify(json, null, 2))
+      setCopyNote("Copied")
+      setTimeout(() => setCopyNote(""), 2000)
+    } catch {
+      // Browsers let a click copy only for a few seconds: a plan that took a minute to write outlives it.
+      if (action === "copy") setCopyNote("Click again to copy")
+    } finally {
+      setJsonAction(null)
+    }
+  }
+  const startJson = (action: "copy" | "export") => {
+    if (!data || jsonAction) return
+    setJsonAction(action)
+    setCopyNote("")
+    if (data.aiPlan || isDemo) return void runJson(action, data)
+    setPlanWait(true)
+    generatePlan()
+  }
+  useEffect(() => {
+    if (!planWait || !jsonAction || !data || aiStarting || data.aiPlanPending) return
+    setPlanWait(false)
+    // Still no plan: the AI couldn't write one, at no charge, and the AI plan tab says why.
+    if (!data.aiPlan) openTab("ai-plan")
+    runJson(jsonAction, data)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planWait, data, aiStarting])
+
   if (authLoading || !user) return null
+
+  const planNote =
+    data?.aiPlan || isDemo ? "" : `. The AI plan is written first${aiCredits != null ? ` (${aiCredits} credits)` : ""}, so it's included.`
 
   const back = (
     <div className="mb-3 print:hidden">
@@ -234,29 +278,40 @@ export default function GoogleMapsAuditReportPage() {
                 <ExternalLink className="h-3.5 w-3.5" /> Open on Google Maps
               </a>
             )}
-            {report && audit.status === "COMPLETED" && (
-              <button type="button" className={heroButton} onClick={guard(() => setShareOpen(true))}>
-                <Share2 className="h-3.5 w-3.5" /> {audit.shareToken ? "Shared" : "Share"}
-              </button>
-            )}
-            {report && (
-              <button type="button" className={heroButton} onClick={print} disabled={printAll}>
-                <Printer className="h-3.5 w-3.5" /> {printAll ? "Preparing…" : "Print / PDF"}
-              </button>
-            )}
             {report && (
               <button
                 type="button"
                 className={heroButton}
-                disabled={exporting}
-                title="Download every piece of data behind this report as a JSON file"
-                onClick={() => {
-                  setExporting(true)
-                  exportAudit(data).finally(() => setExporting(false))
-                }}
+                disabled={jsonAction !== null}
+                title={`Copy every piece of data behind this report as JSON${planNote}`}
+                onClick={() => startJson("copy")}
               >
-                <FileJson className="h-3.5 w-3.5" /> {exporting ? "Preparing…" : "Export JSON"}
+                {copyNote === "Copied" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {jsonAction === "copy" ? (planWait ? "Writing AI plan…" : "Copying…") : copyNote || "Copy JSON"}
               </button>
+            )}
+            {report && (
+              // modal={false}: a modal menu that opens the share dialog leaves the page unclickable.
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger className={heroButton} disabled={printAll || jsonAction === "export"}>
+                  <Share2 className="h-3.5 w-3.5" />
+                  {jsonAction === "export" ? (planWait ? "Writing AI plan…" : "Preparing…") : printAll ? "Preparing…" : audit.shareToken ? "Shared" : "Share"}
+                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 p-1.5">
+                  {audit.status === "COMPLETED" && (
+                    <DropdownMenuItem className={menuItem} onSelect={guard(() => setShareOpen(true))}>
+                      <Share2 /> {audit.shareToken ? "Shared link" : "Share link"}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem className={menuItem} onSelect={print}>
+                    <Printer /> Print / PDF
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className={menuItem} onSelect={() => startJson("export")} title={`Download every piece of data behind this report as a JSON file${planNote}`}>
+                    <FileJson /> Export JSON
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             <button
               type="button"
