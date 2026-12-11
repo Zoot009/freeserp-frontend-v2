@@ -10,6 +10,7 @@ import { api, ApiError } from "@/lib/api"
 import { downloadJSON } from "@/lib/csv"
 import { CREDIT_ACTION_KEYS, notifyCreditsChanged, quoteCredits, useCreditRates } from "@/lib/credits"
 import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
+import { auditCopyJson } from "@/lib/gbp-audit-json"
 import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
@@ -190,8 +191,9 @@ export default function GoogleMapsAuditReportPage() {
 
   const runJson = async (action: "copy" | "export", d: GbpAuditResponse) => {
     try {
-      const json = await auditJson(d)
-      if (action === "export") return downloadJSON(jsonFileName(d), json)
+      // Export is the full raw dump; Copy is the tidy format (lib/gbp-audit-json.ts), ready to paste.
+      if (action === "export") return downloadJSON(jsonFileName(d), await auditJson(d))
+      const json = auditCopyJson(d, { exportedAt: new Date().toISOString(), reportUrl: window.location.href.split("#")[0]! })
       await navigator.clipboard.writeText(JSON.stringify(json, null, 2))
       setCopyNote("Copied")
       setTimeout(() => setCopyNote(""), 2000)
@@ -283,7 +285,7 @@ export default function GoogleMapsAuditReportPage() {
                 type="button"
                 className={heroButton}
                 disabled={jsonAction !== null}
-                title={`Copy every piece of data behind this report as JSON${planNote}`}
+                title={`Copy this audit as tidy JSON: business, scores, checks, keywords, reviews, competitors, rank grid and AI plan${planNote}`}
                 onClick={() => startJson("copy")}
               >
                 {copyNote === "Copied" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
