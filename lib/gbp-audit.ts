@@ -292,7 +292,29 @@ export function minutesOf(effort: string | null | undefined): number | null {
   return /^min/i.test(m[2]!) ? n : n * 60
 }
 
-export type AiPlan = { version: 2; generatedAt: string; locale: string; model: string; summary: string; tasks: AiPlanTask[] }
+/** The plan's "Ready to paste" section (backend: AiSuggestions in gbp-audit/aiPlan.ts). A reply's rating and review are the audit's. */
+export type AiSuggestions = {
+  reviewReplies: { author: string; rating: number | null; review: string | null; reply: string }[]
+  description: { text: string; why: string } | null
+  keywordStrategy: {
+    main: string
+    related: string[]
+    areas: string[]
+    placements: { keyword: string; where: "description" | "services" | "posts" | "website" }[]
+  } | null
+  attributes: { group: string; name: string; why: string }[]
+}
+
+export type AiPlan = {
+  version: 2
+  generatedAt: string
+  locale: string
+  model: string
+  summary: string
+  tasks: AiPlanTask[]
+  /** Absent on plans from before it; null when the AI gave nothing usable. */
+  suggestions?: AiSuggestions | null
+}
 
 export type GbpAuditResponse = {
   audit: {

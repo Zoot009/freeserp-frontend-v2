@@ -6,7 +6,7 @@
 // primary action. The grade colours are the AEO / Page Audit ones
 // (components/page-audit/audit-ui.tsx) and the rank grid is Maps Tracker's, so
 // it reads as one product.
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { createContext, Fragment, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { flushSync } from "react-dom"
 import Link from "next/link"
 import { AlertCircle, AlertTriangle, BadgeCheck, Camera, CheckCircle2, ChevronRight, CircleDashed, ExternalLink, Globe, Link2, MapPin, MessageSquare, Phone, Search, Sparkles, Star, Store, XCircle, type LucideIcon } from "lucide-react"
@@ -42,6 +42,7 @@ import {
   type Contender,
   type AiPlan,
   type AiPlanTask,
+  type AiSuggestions,
   type AuditStep,
   type CategoryKey,
   type Business,
@@ -2038,6 +2039,8 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
       </div>
       {status}
 
+      {plan.suggestions && <ReadyToPaste s={plan.suggestions} />}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
           <b className="text-foreground">{open.length}</b> to do · <b className="text-foreground">{done.length}</b> done
@@ -2106,6 +2109,125 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
         )}
       </div>
     </div>
+  )
+}
+
+const PLACE_LABEL: Record<NonNullable<AiSuggestions["keywordStrategy"]>["placements"][number]["where"], string> = {
+  description: "Description",
+  services: "Services",
+  posts: "Google Posts",
+  website: "Website",
+}
+
+/** One part of the "Ready to paste" section: a heading, a note and a copy button for the whole part. */
+function PasteBlock({ title, note, copy, children }: { title: string; note?: string; copy?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 px-4 py-4 print:break-inside-avoid">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+        {note && <span className="text-xs text-muted-foreground">{note}</span>}
+        {copy && (
+          <span className="ml-auto print:hidden">
+            <CopyButton text={copy} />
+          </span>
+        )}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/**
+ * Above the checklist: a new description, a keyword strategy, attributes to add
+ * and a reply to every unanswered review, written from the audit's facts
+ * (backend: parseSuggestions in gbp-audit/aiPlan.ts) and ready to copy.
+ */
+function ReadyToPaste({ s }: { s: AiSuggestions }) {
+  const k = s.keywordStrategy
+  const placed = k && (Object.keys(PLACE_LABEL) as (keyof typeof PLACE_LABEL)[])
+    .map((where) => ({ where, keywords: k.placements.filter((p) => p.where === where).map((p) => p.keyword) }))
+    .filter((p) => p.keywords.length > 0)
+  return (
+    <Panel title="Ready to paste" hint="Written by AI from this audit's facts only. Read each one through before you publish it." flush>
+      <div className="divide-y divide-border">
+        {s.description && (
+          <PasteBlock title="Business description" note={`${s.description.text.length} / 750 characters`} copy={s.description.text}>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">{s.description.text}</p>
+            <p className="text-xs text-muted-foreground">{s.description.why}</p>
+          </PasteBlock>
+        )}
+        {k && (
+          <PasteBlock title="Keyword strategy" copy={[k.main, ...k.related].join("\n")}>
+            <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[130px_1fr]">
+              <dt className="text-muted-foreground">Main keyword</dt>
+              <dd>
+                <Tag primary>{k.main}</Tag>
+              </dd>
+              {k.related.length > 0 && (
+                <>
+                  <dt className="text-muted-foreground">Related</dt>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {k.related.map((r) => (
+                      <Tag key={r}>{r}</Tag>
+                    ))}
+                  </dd>
+                </>
+              )}
+              {k.areas.length > 0 && (
+                <>
+                  <dt className="text-muted-foreground">Areas to target</dt>
+                  <dd className="flex flex-wrap gap-1.5">
+                    {k.areas.map((a) => (
+                      <Tag key={a}>{a}</Tag>
+                    ))}
+                  </dd>
+                </>
+              )}
+              {placed?.map((p) => (
+                <Fragment key={p.where}>
+                  <dt className="text-muted-foreground">Use in {PLACE_LABEL[p.where]}</dt>
+                  <dd>{p.keywords.join(", ")}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </PasteBlock>
+        )}
+        {s.attributes.length > 0 && (
+          <PasteBlock title="Attributes to add" note={`${s.attributes.length} not on your profile yet`} copy={s.attributes.map((a) => a.name).join("\n")}>
+            <ul className="space-y-2 text-sm">
+              {s.attributes.map((a) => (
+                <li key={a.name}>
+                  <span className="text-xs text-muted-foreground">{a.group} · </span>
+                  <b className="font-semibold">{a.name}</b>
+                  <span className="text-muted-foreground"> — {a.why}</span>
+                </li>
+              ))}
+            </ul>
+          </PasteBlock>
+        )}
+        {s.reviewReplies.length > 0 && (
+          <PasteBlock title="Review replies" note={`${s.reviewReplies.length} ${s.reviewReplies.length === 1 ? "review" : "reviews"} with no reply`}>
+            <ul className="space-y-3">
+              {s.reviewReplies.map((r, i) => (
+                <li key={i} className="rounded-lg border border-border print:break-inside-avoid">
+                  <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2 text-xs font-semibold">
+                      <span className="truncate">{r.author}</span>
+                      {r.rating != null && <Stars value={r.rating} size="h-3 w-3" />}
+                    </span>
+                    <span className="print:hidden">
+                      <CopyButton text={r.reply} />
+                    </span>
+                  </div>
+                  {r.review && <p className="line-clamp-2 px-3 pt-2.5 text-xs italic text-muted-foreground">“{r.review}”</p>}
+                  <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{r.reply}</p>
+                </li>
+              ))}
+            </ul>
+          </PasteBlock>
+        )}
+      </div>
+    </Panel>
   )
 }
 
