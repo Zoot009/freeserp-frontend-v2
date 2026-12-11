@@ -119,6 +119,7 @@ function ScoreNote({ found, scores, onScore }: { found: Partial<Record<ScoreKey,
         <p className="rounded-[10px] border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-xs leading-relaxed">
           <b className="font-semibold">Score adjusted by the FreeSERP team.</b>{" "}
           {adjusted.map((k) => `${SCORE_NAMES[k]} ${scores[k]!.score}/100 (the audit scored ${scores[k]!.original}/100)`).join("; ")}.
+          {adjusted.some((k) => k === "aeo" || k === "geo") && " The category grades are scaled to match."}
         </p>
       )}
       {onScore && (
@@ -153,7 +154,7 @@ function ScoreField({ k, audit, adj, onScore }: { k: ScoreKey; audit: number; ad
         onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && apply()}
         aria-invalid={!valid}
-        className="h-7 w-16 rounded-md border border-border bg-card px-2 tabular-nums aria-[invalid=true]:border-red-500"
+        className="h-7 w-16 rounded-md border border-border bg-card px-2 tabular-nums aria-invalid:border-red-500"
       />
       <button type="button" onClick={apply} disabled={!valid || n === current} className="h-7 rounded-md bg-brand px-2.5 font-medium text-white disabled:opacity-40">
         Apply
@@ -303,21 +304,25 @@ export function ReportDocument({
         return <CompetitorSection analysis={data} />
       case "links":
         return <LinksSection analysis={data} />
-      case "aeo":
+      case "aeo": {
+        const b = data.breakdown
+        if (!b) return <AeoSection report={data} />
+        const aeo = shown("aeo", b.aeo)
+        const geo = shown("geo", b.geo)
+        // The category grades and the radar follow the overall scores by the same share, so the section reads as one.
+        const ratio = b.aeo + b.geo > 0 ? (aeo + geo) / (b.aeo + b.geo) : 1
+        const categories = ratio === 1 ? b.categories : b.categories.map((c: any) => ({ ...c, score: Math.max(0, Math.min(100, Math.round(c.score * ratio))) }))
         return (
           <AeoSection
-            report={
-              data.breakdown
-                ? {
-                    ...data,
-                    breakdown: { ...data.breakdown, aeo: shown("aeo", data.breakdown.aeo), geo: shown("geo", data.breakdown.geo) },
-                    // No "since last audit" change measured from an adjusted score.
-                    previous: scores.aeo || scores.geo ? null : data.previous,
-                  }
-                : data
-            }
+            report={{
+              ...data,
+              breakdown: { ...b, aeo, geo, categories },
+              // No "since last audit" change measured from an adjusted score.
+              previous: scores.aeo || scores.geo ? null : data.previous,
+            }}
           />
         )
+      }
       case "keywordMagic":
         return <KeywordMagicSection data={data} />
       case "keywordScore":
