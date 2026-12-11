@@ -1,9 +1,9 @@
 "use client"
 
-import { Component, useEffect, type ReactNode } from "react"
+import { Component, useEffect, useState, type ReactNode } from "react"
 import Image from "next/image"
 import { CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react"
-import { def, type Deliverable, type GbpPost, type Inputs, type RunKey } from "@/lib/report-builder"
+import { def, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey } from "@/lib/report-builder"
 import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
 import { DownloadAll, type PostActions } from "@/components/report-builder/post-card"
@@ -86,6 +86,87 @@ class SectionBoundary extends Component<{ children: ReactNode; onRetry?: () => v
   }
 }
 
+const SCORE_NAMES: Record<ScoreKey, string> = { site: "Website score", page: "Website score", aeo: "AEO score", geo: "GEO score", score: "Keyword score" }
+
+/** The overall scores a finished section shows, as its audit gave them. */
+function auditScores(d: Deliverable, data: any): Partial<Record<ScoreKey, number>> {
+  const n = (v: unknown) => (typeof v === "number" ? Math.round(v) : undefined)
+  const found: Partial<Record<ScoreKey, number | undefined>> =
+    d === "siteAudit"
+      ? { site: n(data?.report?.overallScore) }
+      : d === "pageAudit"
+        ? { page: n(data?.report?.overallScore) }
+        : d === "aeo"
+          ? { aeo: n(data?.breakdown?.aeo), geo: n(data?.breakdown?.geo) }
+          : d === "keywordScore"
+            ? { score: n(data?.overallScore) }
+            : {}
+  return Object.fromEntries(Object.entries(found).filter(([, v]) => v !== undefined))
+}
+
+/**
+ * A section's adjusted scores, marked for whoever reads the report (on screen, the
+ * shared link and the PDF) with the audit's own score beside each; and for the
+ * team, a field per score to adjust it or put the audit's back.
+ */
+function ScoreNote({ found, scores, onScore }: { found: Partial<Record<ScoreKey, number>>; scores: AdjustedScores; onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
+  const keys = Object.keys(found) as ScoreKey[]
+  const adjusted = keys.filter((k) => scores[k])
+  if (!keys.length || (!onScore && !adjusted.length)) return null
+  return (
+    <div className="mb-4 space-y-2 print:break-inside-avoid">
+      {adjusted.length > 0 && (
+        <p className="rounded-[10px] border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-xs leading-relaxed">
+          <b className="font-semibold">Score adjusted by the FreeSERP team.</b>{" "}
+          {adjusted.map((k) => `${SCORE_NAMES[k]} ${scores[k]!.score}/100 (the audit scored ${scores[k]!.original}/100)`).join("; ")}.
+        </p>
+      )}
+      {onScore && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-dashed border-border px-4 py-2.5 text-xs print:hidden">
+          <span className="font-medium text-muted-foreground">Adjust the overall score before sending:</span>
+          {keys.map((k) => (
+            <ScoreField key={k} k={k} audit={found[k]!} adj={scores[k]} onScore={onScore} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ScoreField({ k, audit, adj, onScore }: { k: ScoreKey; audit: number; adj?: ScoreAdjust; onScore: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
+  const current = adj?.score ?? audit
+  const [v, setV] = useState(String(current))
+  useEffect(() => setV(String(current)), [current])
+  const n = Number(v)
+  const valid = v.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 100
+  const apply = () => valid && n !== current && onScore(k, n === audit ? null : { score: n, original: audit })
+  return (
+    <span className="flex items-center gap-1.5">
+      <label htmlFor={`score-${k}`}>{SCORE_NAMES[k]}</label>
+      <input
+        id={`score-${k}`}
+        type="number"
+        min={0}
+        max={100}
+        step={1}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && apply()}
+        aria-invalid={!valid}
+        className="h-7 w-16 rounded-md border border-border bg-card px-2 tabular-nums aria-[invalid=true]:border-red-500"
+      />
+      <button type="button" onClick={apply} disabled={!valid || n === current} className="h-7 rounded-md bg-brand px-2.5 font-medium text-white disabled:opacity-40">
+        Apply
+      </button>
+      {adj && (
+        <button type="button" onClick={() => onScore(k, null)} className="h-7 rounded-md px-2 font-medium text-brand hover:underline">
+          Reset to audit&apos;s {adj.original}
+        </button>
+      )}
+    </span>
+  )
+}
+
 export const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" })
 
 /** The section's place on the page, for the cover's links. */
@@ -105,6 +186,8 @@ export function ReportDocument({
   onRetry,
   shared = false,
   citations,
+  scores = {},
+  onScore,
 }: {
   id: string
   createdAt: string
@@ -125,6 +208,10 @@ export function ReportDocument({
   shared?: boolean
   /** On a shared link: the directory pages the business was published on. The team's view reads them itself. */
   citations?: string[] | null
+  /** Overall scores the team adjusted: shown in place of the audit's, and marked as adjusted. */
+  scores?: AdjustedScores
+  /** The team's view: adjust a score, or (null) put the audit's back. */
+  onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void
 }) {
   // The PDF's file name: the business and the report, not the app's page title.
   useEffect(() => {
@@ -180,6 +267,8 @@ export function ReportDocument({
     if (r?.state === "failed") return <FailedNote what="This section couldn't be built." reason={r.error} onRetry={onRetry ? () => onRetry(d) : undefined} />
     if (r?.state !== "done") return <Pending what={r?.state === "waiting" ? "Waiting for the check it builds on" : PENDING_TEXT[def(d).run]} detail="This section fills in by itself." />
     const data = r.data
+    /** The score the report shows: the team's when adjusted, else the audit's. */
+    const shown = (k: ScoreKey, v: number) => scores[k]?.score ?? v
     switch (d) {
       case "gbpAudit":
         return (
@@ -207,7 +296,7 @@ export function ReportDocument({
         return <AiPromptsSection data={data} brand={inputs.name ?? business} />
       case "siteAudit":
       case "pageAudit":
-        return <SiteAuditSection report={data.report} groups={data.groups} capture={!shared} />
+        return <SiteAuditSection report={{ ...data.report, overallScore: shown(d === "siteAudit" ? "site" : "page", data.report.overallScore) }} groups={data.groups} capture={!shared} />
       case "ads":
         return <AdsSection data={data} />
       case "competitor":
@@ -215,11 +304,24 @@ export function ReportDocument({
       case "links":
         return <LinksSection analysis={data} />
       case "aeo":
-        return <AeoSection report={data} />
+        return (
+          <AeoSection
+            report={
+              data.breakdown
+                ? {
+                    ...data,
+                    breakdown: { ...data.breakdown, aeo: shown("aeo", data.breakdown.aeo), geo: shown("geo", data.breakdown.geo) },
+                    // No "since last audit" change measured from an adjusted score.
+                    previous: scores.aeo || scores.geo ? null : data.previous,
+                  }
+                : data
+            }
+          />
+        )
       case "keywordMagic":
         return <KeywordMagicSection data={data} />
       case "keywordScore":
-        return <KeywordScoreSection analysis={data} keyword={inputs.kw ?? ""} />
+        return <KeywordScoreSection analysis={data.overallScore != null ? { ...data, overallScore: shown("score", data.overallScore) } : data} keyword={inputs.kw ?? ""} />
     }
   }
 
@@ -299,6 +401,7 @@ export function ReportDocument({
         >
           {/* Keyed by the run's state, so trying again starts the section afresh. */}
           <SectionBoundary key={`${d}:${runOf(d)?.state ?? "new"}`} onRetry={onRetry ? () => onRetry(d) : undefined}>
+            {runOf(d)?.state === "done" && <ScoreNote found={auditScores(d, runOf(d)!.data)} scores={scores} onScore={onScore} />}
             {content(d)}
           </SectionBoundary>
         </Section>

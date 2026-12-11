@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError, errorReason, isTransient } from "@/lib/api"
-import { def, knownSections, readReport, runsFor, type Deliverable, type GbpPost, type Inputs, type RunKey, type StoredReport } from "@/lib/report-builder"
+import { def, knownSections, readReport, runsFor, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey, type StoredReport } from "@/lib/report-builder"
 import { RUNS, domainOf } from "@/components/report-builder/runs"
 import { DownloadSections } from "@/components/report-builder/download-sections"
 import { ReportDocument, day, type RunState } from "@/components/report-builder/report-document"
@@ -32,7 +32,7 @@ const RUN_LIMIT_MS = 45 * 60_000
 /** No answer in time: the server may have started the check anyway, so it isn't started again by itself. */
 const timedOut = (e: unknown) => ["ECONNABORTED", "ETIMEDOUT"].includes((e as { code?: string } | null)?.code ?? "")
 
-type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean }
+type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean; scores: AdjustedScores }
 
 export default function ReportBuilderReport() {
   const { user, loading } = useAuth()
@@ -91,7 +91,7 @@ export default function ReportBuilderReport() {
       setRuns(initial)
       const hidden = knownSections(report.hidden ?? [])
       setOff(hidden)
-      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true })
+      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true, scores: report.scores ?? {} })
     }
     open().catch((e) => {
       if (alive.current) setMissing(e instanceof ApiError && e.status === 404 ? "This report has expired or doesn't exist. Reports are kept for 30 days." : errorReason(e, "The report couldn't be opened."))
@@ -291,6 +291,24 @@ export default function ReportBuilderReport() {
     )
   }
 
+  // An overall score adjusted (or, null, put back to the audit's), saved at once. The runs' data keeps the audit's own.
+  const setScore = (k: ScoreKey, v: ScoreAdjust | null) => {
+    if (!plan) return
+    const before = plan.scores
+    const scores = { ...before }
+    if (v) scores[k] = v
+    else delete scores[k]
+    setPlan((p) => (p ? { ...p, scores } : p))
+    const done = saving.current.then(() => api.patch(`/api/report-builder/reports/${plan.id}`, { scores }))
+    saving.current = done.catch(() => undefined)
+    done.catch(() => {
+      if (!alive.current) return
+      setPlan((p) => (p ? { ...p, scores: before } : p))
+      setSaveState("error")
+      setTimeout(() => alive.current && setSaveState((s) => (s === "error" ? "idle" : s)), 4000)
+    })
+  }
+
   // The same choices and details, run again from scratch as a new report: every
   // tool starts over, past its own cache (the crawl, the profile, the rankings).
   const rebuild = async () => {
@@ -411,6 +429,8 @@ export default function ReportBuilderReport() {
           busy: writing,
         }}
         onRetry={retry}
+        scores={plan.scores}
+        onScore={setScore}
       />
 
       {/* Unsaved section choices: a bar floating at the foot of the screen until they're saved or reset. */}

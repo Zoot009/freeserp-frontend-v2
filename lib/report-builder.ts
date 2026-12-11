@@ -106,7 +106,15 @@ export type StoredReport = {
   shareToken?: string | null
   /** Built with "run fresh": its tools skip their caches. */
   fresh?: boolean
+  /** Overall scores the team adjusted. Absent on reports from before. */
+  scores?: AdjustedScores
 }
+
+/** The overall scores the team can adjust: the website and homepage audits', the AEO audit's two, and the keyword score. */
+export type ScoreKey = "site" | "page" | "aeo" | "geo" | "score"
+/** An adjusted score, with the audit's own score kept for reference. The tool runs' data is never changed. */
+export type ScoreAdjust = { score: number; original: number }
+export type AdjustedScores = Partial<Record<ScoreKey, ScoreAdjust>>
 
 const RUN_KEYS: RunKey[] = ["gbp", "site", "page", "aeo", "serp", "rank", "maps", "llm", "ads", "comp", "links", "magic", "score", "yt"]
 
