@@ -13,6 +13,7 @@ import { Link } from "@/i18n/navigation"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { FREE_KEYS } from "@/components/dashboard/app-sidebar"
+import { PAID_TOOLS_GATE } from "@/components/dashboard/paid-tool-gate"
 import { RECENT_TOOLS_EVENT, TOOL_GROUPS, findTool, readRecentTools, type RecentTool, type ToolGroup } from "./tool-catalog"
 
 const CARD = "rounded-xl border bg-card shadow-sm"
@@ -78,7 +79,7 @@ function GroupCard({ group, items, paid, forceOpen }: { group: ToolGroup; items:
       <ul className="flex-1 space-y-0.5">
         {shown.map((it) => {
           const Icon = it.icon
-          const locked = paid !== true && !FREE_KEYS.has(it.key) && group.id !== "team"
+          const locked = PAID_TOOLS_GATE && paid !== true && !FREE_KEYS.has(it.key) && group.id !== "team"
           const row = (
             <>
               <Icon className="size-4 shrink-0 text-muted-foreground" />

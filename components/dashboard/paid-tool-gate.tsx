@@ -63,6 +63,11 @@ const TOOL_NAMES: Record<PaidTool, string> = {
 
 export const PLANS_HREF = "/dashboard/billing"
 
+// Plan lock on the tools. Off (default): every tool is open, no Paid tags, and
+// the credit balance decides. "true" brings back the tags, the plan notice and
+// the locks. Flip PAID_TOOLS_GATE on the backend with it.
+export const PAID_TOOLS_GATE = process.env.NEXT_PUBLIC_PAID_TOOLS_GATE === "true"
+
 export function PaidToolGate({ tool, demoHref, children }: { tool: PaidTool; demoHref?: string; children: ReactNode }) {
   const { user } = useAuth()
   const { paid } = usePaidAccess(user?.id)
@@ -70,15 +75,16 @@ export function PaidToolGate({ tool, demoHref, children }: { tool: PaidTool; dem
   // The demo has its own banner; null means the URL isn't read yet.
   const demo = useIsDemoView()
   const name = TOOL_NAMES[tool]
-  // Paid, but nothing left to spend: the plan is not the problem, the balance is.
-  const outOfCredits = paid === true && credits?.mode === "credits" && credits.balance <= 0
+  const planLocked = PAID_TOOLS_GATE && paid === false
+  // Allowed in, but nothing left to spend: the plan is not the problem, the balance is.
+  const outOfCredits = (paid === true || !PAID_TOOLS_GATE) && credits?.mode === "credits" && credits.balance <= 0
   // Funnel: a free account opened a paid tool (once per tool per session).
   useEffect(() => {
-    if (paid === false && demo === false) trackOnce("restricted_tool_accessed", { tool }, `restricted:${tool}`)
-  }, [paid, demo, tool])
+    if (planLocked && demo === false) trackOnce("restricted_tool_accessed", { tool }, `restricted:${tool}`)
+  }, [planLocked, demo, tool])
   return (
     <>
-      {demo === false && paid === false && <PlanNotice name={name} demoHref={demoHref} />}
+      {demo === false && planLocked && <PlanNotice name={name} demoHref={demoHref} />}
       {demo === false && outOfCredits && <CreditsNotice name={name} />}
       {children}
     </>
