@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import { useParams } from "next/navigation"
-import { ArrowLeft, Download } from "lucide-react"
+import { ArrowLeft, Download, Share2 } from "lucide-react"
 import { APIProvider } from "@vis.gl/react-google-maps"
 import { Link, useRouter } from "@/i18n/navigation"
 import { api, ApiError } from "@/lib/api"
@@ -13,6 +13,7 @@ import { ScanProgress } from "@/components/maps-tracker/scan-progress"
 import { KeywordChips } from "@/components/maps-tracker/keyword-chips"
 import { useCompetitors } from "@/components/maps-tracker/use-competitors"
 import { downloadScanCsv } from "@/components/maps-tracker/export-csv"
+import { ShareAuditDialog } from "@/components/gbp-audit/share-dialog"
 import type { Scan } from "@/components/maps-tracker/types"
 import { DemoBanner, useDemoGuard } from "@/components/dashboard/demo-banner"
 import { DEMO_BRAND, DEMO_ID } from "@/lib/demo/shared"
@@ -59,6 +60,7 @@ export default function ScanReportPage() {
   const [unreachable, setUnreachable] = useState(false)
   const [notFound, setNotFound] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -223,6 +225,11 @@ export default function ScanReportPage() {
             <ArrowLeft size={15} /> All scans
           </Link>
           <div className="mt-rbar-acts">
+            {hasResults && !isDemo && (
+              <button type="button" className="btn sm" onClick={() => setShareOpen(true)} title="A link anyone can open, no account needed">
+                <Share2 size={13} /> {scan.shareToken ? "Shared link" : "Share"}
+              </button>
+            )}
             {hasResults && (
               <button
                 type="button"
@@ -319,6 +326,17 @@ export default function ScanReportPage() {
             </div>
           </>
         ) : null}
+        {hasResults && !isDemo && (
+          <ShareAuditDialog
+            auditId={scan.id}
+            apiPath="/api/maps-tracker/scans"
+            sharePath="/share/maps-tracker"
+            shareToken={scan.shareToken ?? null}
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+            onChange={(token) => setScan((s) => (s ? { ...s, shareToken: token } : s))}
+          />
+        )}
       </div>
     </div>
   )

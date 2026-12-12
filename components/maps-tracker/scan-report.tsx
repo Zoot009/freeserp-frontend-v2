@@ -36,11 +36,14 @@ export function ScanReport({
   keyword,
   leaderboard,
   leaderboardLoading,
+  scanPath,
 }: {
   scan: Scan
   keyword: ScanKeyword
   leaderboard: CompetitorLeaderboard | null
   leaderboardLoading: boolean
+  /** The scan's segment in /api/maps-tracker/scans/…: its id, or "shared/<token>" on a shared link. */
+  scanPath?: string
 }) {
   const [openPointId, setOpenPointId] = useState<string | null>(null)
   const [comparing, setComparing] = useState<CompetitorRow | null>(null)
@@ -201,7 +204,7 @@ export function ScanReport({
       {/* The top 20 Google returned at one coordinate. */}
       {openPointId && (
         <PointDrawer
-          scanId={scan.id}
+          scanId={scanPath ?? scan.id}
           pointId={openPointId}
           keyword={keyword.keyword}
           unit={scan.displayUnit}

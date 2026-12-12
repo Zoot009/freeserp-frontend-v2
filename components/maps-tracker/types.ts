@@ -107,6 +107,8 @@ export interface Scan {
   totalPoints: number
   pointsDone: number
   aiAnalysisRequested: boolean
+  /** Set when the owner has shared the report by link (owner's view only). */
+  shareToken?: string | null
   keywords: ScanKeyword[]
   aiReport: AiReport | null
   errorMessage: string | null
