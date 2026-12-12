@@ -105,31 +105,18 @@ function auditScores(d: Deliverable, data: any): Partial<Record<ScoreKey, number
 }
 
 /**
- * A section's adjusted scores, marked for whoever reads the report (on screen, the
- * shared link and the PDF) with the audit's own score beside each; and for the
- * team, a field per score to adjust it or put the audit's back.
+ * For the team only: a field per score to adjust it or put the audit's back.
+ * Readers of the report (shared link, PDF) see the adjusted score with no note.
  */
 function ScoreNote({ found, scores, onScore }: { found: Partial<Record<ScoreKey, number>>; scores: AdjustedScores; onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
   const keys = Object.keys(found) as ScoreKey[]
-  const adjusted = keys.filter((k) => scores[k])
-  if (!keys.length || (!onScore && !adjusted.length)) return null
+  if (!keys.length || !onScore) return null
   return (
-    <div className="mb-4 space-y-2 print:break-inside-avoid">
-      {adjusted.length > 0 && (
-        <p className="rounded-[10px] border border-amber-500/30 bg-amber-500/5 px-4 py-2.5 text-xs leading-relaxed">
-          <b className="font-semibold">Score adjusted by the FreeSERP team.</b>{" "}
-          {adjusted.map((k) => `${SCORE_NAMES[k]} ${scores[k]!.score}/100 (the audit scored ${scores[k]!.original}/100)`).join("; ")}.
-          {adjusted.some((k) => k === "aeo" || k === "geo") && " The category grades are scaled to match."}
-        </p>
-      )}
-      {onScore && (
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-dashed border-border px-4 py-2.5 text-xs print:hidden">
-          <span className="font-medium text-muted-foreground">Adjust the overall score before sending:</span>
-          {keys.map((k) => (
-            <ScoreField key={k} k={k} audit={found[k]!} adj={scores[k]} onScore={onScore} />
-          ))}
-        </div>
-      )}
+    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-dashed border-border px-4 py-2.5 text-xs print:hidden">
+      <span className="font-medium text-muted-foreground">Adjust the overall score before sending:</span>
+      {keys.map((k) => (
+        <ScoreField key={k} k={k} audit={found[k]!} adj={scores[k]} onScore={onScore} />
+      ))}
     </div>
   )
 }
