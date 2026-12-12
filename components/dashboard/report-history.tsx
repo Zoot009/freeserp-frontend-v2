@@ -32,13 +32,14 @@ const fmtDate = (iso: string) =>
 
 const ellipsis = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const
 
-// Only the latest few: the list is a way back to recent runs, not an archive.
+// The latest few first; "Show more" pages back through the rest.
 const RECENT_LIMIT = 5
 
 /**
- * A tool's latest reports, newest first, from a list endpoint that returns
- * { analyses } — so a run stays reachable after you leave its results page.
- * Used by the competitor-analysis and internal-link tool pages.
+ * A tool's reports, newest first, from a list endpoint that returns
+ * { analyses, nextCursor } — so every run stays reachable after you leave its
+ * results page. Used by the competitor-analysis, internal-link, ads, AEO and
+ * Google Maps audit pages.
  */
 export function ReportHistory<T>({
   path,
@@ -55,11 +56,17 @@ export function ReportHistory<T>({
   const [rows, setRows] = useState<ReportRow[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [more, setMore] = useState<"idle" | "loading" | "failed">("idle")
 
   useEffect(() => {
     let cancelled = false
-    api.get<{ analyses?: T[] }>(path, { query: { limit: RECENT_LIMIT } })
-      .then((d) => { if (!cancelled) setRows((d.analyses ?? []).slice(0, RECENT_LIMIT).map(toRow)) })
+    api.get<{ analyses?: T[]; nextCursor?: string | null }>(path, { query: { limit: RECENT_LIMIT } })
+      .then((d) => {
+        if (cancelled) return
+        setRows((d.analyses ?? []).slice(0, RECENT_LIMIT).map(toRow))
+        setCursor(d.nextCursor ?? null)
+      })
       // A free account is refused a paid tool's list. It has no reports of its
       // own, so it gets the empty state under the demo, not an error.
       .catch((err) => { if (!cancelled && !isPaidPlanRefusal(err)) setFailed(true) })
@@ -67,6 +74,18 @@ export function ReportHistory<T>({
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path])
+
+  const loadMore = () => {
+    if (!cursor) return
+    setMore("loading")
+    api.get<{ analyses?: T[]; nextCursor?: string | null }>(path, { query: { limit: 20, cursor } })
+      .then((d) => {
+        setRows((prev) => [...prev, ...(d.analyses ?? []).map(toRow)])
+        setCursor(d.nextCursor ?? null)
+        setMore("idle")
+      })
+      .catch(() => setMore("failed"))
+  }
 
   return (
     <div className="card" style={{ padding: 0, overflow: "hidden", marginTop: 18 }}>
@@ -114,6 +133,13 @@ export function ReportHistory<T>({
               }
             />
           ))}
+          {cursor && (
+            <li style={{ padding: "10px 16px", textAlign: "center" }}>
+              <button type="button" className="btn sm" onClick={loadMore} disabled={more === "loading"}>
+                {more === "loading" ? "Loading…" : more === "failed" ? "Couldn’t load — try again" : "Show older reports"}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>
