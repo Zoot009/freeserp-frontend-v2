@@ -3,6 +3,7 @@
 import { Component, useEffect, useState, type ReactNode } from "react"
 import Image from "next/image"
 import { CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react"
+import { applyFigures, figuresOf, type Figure } from "@/lib/report-figures"
 import { def, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey } from "@/lib/report-builder"
 import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
@@ -86,69 +87,64 @@ class SectionBoundary extends Component<{ children: ReactNode; onRetry?: () => v
   }
 }
 
-const SCORE_NAMES: Record<ScoreKey, string> = { site: "Website score", page: "Website score", aeo: "AEO score", geo: "GEO score", score: "Keyword score" }
-
-/** The overall scores a finished section shows, as its audit gave them. */
-function auditScores(d: Deliverable, data: any): Partial<Record<ScoreKey, number>> {
-  const n = (v: unknown) => (typeof v === "number" ? Math.round(v) : undefined)
-  const found: Partial<Record<ScoreKey, number | undefined>> =
-    d === "siteAudit"
-      ? { site: n(data?.report?.overallScore) }
-      : d === "pageAudit"
-        ? { page: n(data?.report?.overallScore) }
-        : d === "aeo"
-          ? { aeo: n(data?.breakdown?.aeo), geo: n(data?.breakdown?.geo) }
-          : d === "keywordScore"
-            ? { score: n(data?.overallScore) }
-            : {}
-  return Object.fromEntries(Object.entries(found).filter(([, v]) => v !== undefined))
-}
-
 /**
- * For the team only: a field per score to adjust it or put the audit's back.
- * Readers of the report (shared link, PDF) see the adjusted score with no note.
+ * For the team only: the section's numbers, to change before sending (lib/report-figures.ts).
+ * Readers of the report (shared link, PDF) see the changed numbers with no note.
  */
-function ScoreNote({ found, scores, onScore }: { found: Partial<Record<ScoreKey, number>>; scores: AdjustedScores; onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
-  const keys = Object.keys(found) as ScoreKey[]
-  if (!keys.length || !onScore) return null
+function FigureNote({ figures, scores, onScore }: { figures: Figure[]; scores: AdjustedScores; onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
+  if (!figures.length || !onScore) return null
+  const changed = figures.filter((f) => scores[f.key]?.original === f.value).length
+  const groups = [...new Set(figures.map((f) => f.group ?? ""))]
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-dashed border-border px-4 py-2.5 text-xs print:hidden">
-      <span className="font-medium text-muted-foreground">Adjust the overall score before sending:</span>
-      {keys.map((k) => (
-        <ScoreField key={k} k={k} audit={found[k]!} adj={scores[k]} onScore={onScore} />
+    <details className="mb-4 rounded-[10px] border border-dashed border-border px-4 py-2.5 text-xs print:hidden" open={figures.length <= 4}>
+      <summary className="cursor-pointer font-medium text-muted-foreground">
+        Edit numbers before sending{changed ? ` (${changed} changed)` : ""}
+      </summary>
+      {groups.map((g) => (
+        <div key={g} className="mt-2.5">
+          {g && <div className="mb-1.5 font-medium text-muted-foreground">{g}</div>}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {figures
+              .filter((f) => (f.group ?? "") === g)
+              .map((f) => (
+                <FigureField key={f.key} f={f} adj={scores[f.key]?.original === f.value ? scores[f.key] : undefined} onScore={onScore} />
+              ))}
+          </div>
+        </div>
       ))}
-    </div>
+    </details>
   )
 }
 
-function ScoreField({ k, audit, adj, onScore }: { k: ScoreKey; audit: number; adj?: ScoreAdjust; onScore: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
-  const current = adj?.score ?? audit
+function FigureField({ f, adj, onScore }: { f: Figure; adj?: ScoreAdjust; onScore: (k: ScoreKey, v: ScoreAdjust | null) => void }) {
+  const current = adj?.score ?? f.value
   const [v, setV] = useState(String(current))
   useEffect(() => setV(String(current)), [current])
   const n = Number(v)
-  const valid = v.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 100
-  const apply = () => valid && n !== current && onScore(k, n === audit ? null : { score: n, original: audit })
+  const valid = v.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= (f.max ?? 1e9)
+  const apply = () => valid && n !== current && onScore(f.key, n === f.value ? null : { score: n, original: f.value })
+  const id = `figure-${f.key.replace(/\W/g, "-")}`
   return (
     <span className="flex items-center gap-1.5">
-      <label htmlFor={`score-${k}`}>{SCORE_NAMES[k]}</label>
+      <label htmlFor={id} className="max-w-[220px] truncate" title={f.label}>
+        {f.label}
+      </label>
       <input
-        id={`score-${k}`}
+        id={id}
         type="number"
         min={0}
-        max={100}
+        max={f.max}
         step={1}
         value={v}
         onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && apply()}
+        onBlur={apply}
         aria-invalid={!valid}
-        className="h-7 w-16 rounded-md border border-border bg-card px-2 tabular-nums aria-invalid:border-red-500"
+        className="h-7 w-20 rounded-md border border-border bg-card px-2 tabular-nums aria-invalid:border-red-500"
       />
-      <button type="button" onClick={apply} disabled={!valid || n === current} className="h-7 rounded-md bg-brand px-2.5 font-medium text-white disabled:opacity-40">
-        Apply
-      </button>
       {adj && (
-        <button type="button" onClick={() => onScore(k, null)} className="h-7 rounded-md px-2 font-medium text-brand hover:underline">
-          Reset to audit&apos;s {adj.original}
+        <button type="button" onClick={() => onScore(f.key, null)} className="h-7 rounded-md px-1 font-medium text-brand hover:underline">
+          Reset to {adj.original}
         </button>
       )}
     </span>
@@ -196,9 +192,9 @@ export function ReportDocument({
   shared?: boolean
   /** On a shared link: the directory pages the business was published on. The team's view reads them itself. */
   citations?: string[] | null
-  /** Overall scores the team adjusted: shown in place of the audit's, and marked as adjusted. */
+  /** Numbers the team changed: shown in place of the run's, with no note. */
   scores?: AdjustedScores
-  /** The team's view: adjust a score, or (null) put the audit's back. */
+  /** The team's view: change a number, or (null) put the run's back. */
   onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void
 }) {
   // The PDF's file name: the business and the report, not the app's page title.
@@ -254,9 +250,8 @@ export function ReportDocument({
     const r = runOf(d)
     if (r?.state === "failed") return <FailedNote what="This section couldn't be built." reason={r.error} onRetry={onRetry ? () => onRetry(d) : undefined} />
     if (r?.state !== "done") return <Pending what={r?.state === "waiting" ? "Waiting for the check it builds on" : PENDING_TEXT[def(d).run]} detail="This section fills in by itself." />
-    const data = r.data
-    /** The score the report shows: the team's when adjusted, else the audit's. */
-    const shown = (k: ScoreKey, v: number) => scores[k]?.score ?? v
+    // The run's data with the numbers the team changed, and what follows from them.
+    const data = applyFigures(d, r.data, scores)
     switch (d) {
       case "gbpAudit":
         return (
@@ -284,36 +279,19 @@ export function ReportDocument({
         return <AiPromptsSection data={data} brand={inputs.name ?? business} />
       case "siteAudit":
       case "pageAudit":
-        return <SiteAuditSection report={{ ...data.report, overallScore: shown(d === "siteAudit" ? "site" : "page", data.report.overallScore) }} groups={data.groups} capture={!shared} />
+        return <SiteAuditSection report={data.report} groups={data.groups} capture={!shared} />
       case "ads":
         return <AdsSection data={data} />
       case "competitor":
         return <CompetitorSection analysis={data} />
       case "links":
         return <LinksSection analysis={data} />
-      case "aeo": {
-        const b = data.breakdown
-        if (!b) return <AeoSection report={data} />
-        const aeo = shown("aeo", b.aeo)
-        const geo = shown("geo", b.geo)
-        // The category grades and the radar follow the overall scores by the same share, so the section reads as one.
-        const ratio = b.aeo + b.geo > 0 ? (aeo + geo) / (b.aeo + b.geo) : 1
-        const categories = ratio === 1 ? b.categories : b.categories.map((c: any) => ({ ...c, score: Math.max(0, Math.min(100, Math.round(c.score * ratio))) }))
-        return (
-          <AeoSection
-            report={{
-              ...data,
-              breakdown: { ...b, aeo, geo, categories },
-              // No "since last audit" change measured from an adjusted score.
-              previous: scores.aeo || scores.geo ? null : data.previous,
-            }}
-          />
-        )
-      }
+      case "aeo":
+        return <AeoSection report={data} />
       case "keywordMagic":
         return <KeywordMagicSection data={data} />
       case "keywordScore":
-        return <KeywordScoreSection analysis={data.overallScore != null ? { ...data, overallScore: shown("score", data.overallScore) } : data} keyword={inputs.kw ?? ""} />
+        return <KeywordScoreSection analysis={data} keyword={inputs.kw ?? ""} />
     }
   }
 
@@ -393,7 +371,7 @@ export function ReportDocument({
         >
           {/* Keyed by the run's state, so trying again starts the section afresh. */}
           <SectionBoundary key={`${d}:${runOf(d)?.state ?? "new"}`} onRetry={onRetry ? () => onRetry(d) : undefined}>
-            {runOf(d)?.state === "done" && <ScoreNote found={auditScores(d, runOf(d)!.data)} scores={scores} onScore={onScore} />}
+            {runOf(d)?.state === "done" && <FigureNote figures={figuresOf(d, runOf(d)!.data)} scores={scores} onScore={onScore} />}
             {content(d)}
           </SectionBoundary>
         </Section>
