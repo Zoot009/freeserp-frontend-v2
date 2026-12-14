@@ -114,7 +114,9 @@
     "canceledBody": "Er is niets in rekening gebracht. Je kunt een abonnement kiezen en het opnieuw proberen wanneer je wilt.",
     "goToDashboard": "Naar het dashboard",
     "viewBilling": "Facturatie bekijken",
-    "backToPricing": "Terug naar de prijzen"
+    "backToPricing": "Terug naar de prijzen",
+    "openingPayment": "Het beveiligde betaalvenster wordt geopend…",
+    "continueToPayment": "Doorgaan naar betalen"
   },
   "usageMeter": {
     "planPro": "Pro",

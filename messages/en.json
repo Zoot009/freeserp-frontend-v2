@@ -547,7 +547,9 @@
     "canceledBody": "No charges were made. You can pick a plan and try again whenever you're ready.",
     "goToDashboard": "Go to dashboard",
     "viewBilling": "View billing",
-    "backToPricing": "Back to pricing"
+    "backToPricing": "Back to pricing",
+    "openingPayment": "Opening the secure payment window…",
+    "continueToPayment": "Continue to payment"
   },
   "dashboardNav": {
     "tools": "Tools",

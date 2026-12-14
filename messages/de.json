@@ -547,7 +547,9 @@
     "canceledBody": "Es wurden keine Kosten berechnet. Sie können jederzeit einen Plan wählen und es erneut versuchen.",
     "goToDashboard": "Zum Dashboard",
     "viewBilling": "Abrechnung ansehen",
-    "backToPricing": "Zurück zu den Preisen"
+    "backToPricing": "Zurück zu den Preisen",
+    "openingPayment": "Das sichere Zahlungsfenster wird geöffnet…",
+    "continueToPayment": "Weiter zur Zahlung"
   },
   "dashboardNav": {
     "tools": "Tools",

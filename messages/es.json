@@ -547,7 +547,9 @@
     "canceledBody": "No se realizó ningún cargo. Puedes elegir un plan e intentarlo de nuevo cuando quieras.",
     "goToDashboard": "Ir al panel",
     "viewBilling": "Ver facturación",
-    "backToPricing": "Volver a precios"
+    "backToPricing": "Volver a precios",
+    "openingPayment": "Abriendo la ventana de pago segura…",
+    "continueToPayment": "Continuar al pago"
   },
   "dashboardNav": {
     "tools": "Herramientas",

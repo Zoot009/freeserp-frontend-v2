@@ -547,7 +547,9 @@
     "canceledBody": "Aucun montant n'a été débité. Vous pouvez choisir une offre et réessayer quand vous le souhaitez.",
     "goToDashboard": "Aller au tableau de bord",
     "viewBilling": "Voir la facturation",
-    "backToPricing": "Retour aux tarifs"
+    "backToPricing": "Retour aux tarifs",
+    "openingPayment": "Ouverture de la fenêtre de paiement sécurisée…",
+    "continueToPayment": "Continuer vers le paiement"
   },
   "dashboardNav": {
     "tools": "Outils",
