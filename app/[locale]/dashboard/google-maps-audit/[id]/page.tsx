@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useLocale } from "next-intl"
 import Link from "next/link"
@@ -9,8 +9,8 @@ import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { downloadJSON } from "@/lib/csv"
 import { CREDIT_ACTION_KEYS, notifyCreditsChanged, quoteCredits, useCreditRates } from "@/lib/credits"
-import { CACHE_DAYS, isRunning, type Facts, type GbpAuditResponse } from "@/lib/gbp-audit"
-import { EditButton, Editable, explain, FigureProvider, InlineEditProvider, setIn, without, type Path } from "@/components/gbp-audit/inline-edit"
+import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
+import { EditButton, Editable, explain, FigureProvider, InlineEditProvider, useAuditSave, without } from "@/components/gbp-audit/inline-edit"
 import { ConfirmDialog } from "@/components/dashboard/confirm-dialog"
 import { auditCopyJson } from "@/lib/gbp-audit-json"
 import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
@@ -99,42 +99,16 @@ export default function GoogleMapsAuditReportPage() {
   const pollGenRef = useRef(0)
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const failuresRef = useRef(0)
-  // Inline editing (in-house team only): on while `editing`. Saves run one at a time, each from what the
-  // last one returned, so two quick edits to one section can't undo each other. A path starting "edits"
-  // is an override of the worked-out report, "aiPlan" the AI plan; anything else is a section of the facts.
+  // Inline editing (in-house team only): on while `editing`.
   const [editing, setEditing] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [resetting, setResetting] = useState(false)
   const dataRef = useRef<GbpAuditResponse | null>(null)
-  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
   const show = (res: GbpAuditResponse) => {
     dataRef.current = res
     setData(res)
   }
-  const saveFact = useCallback(
-    (path: Path, value: unknown) => {
-      const run = saveQueue.current.then(async () => {
-        const d = dataRef.current
-        if (!d?.facts) throw new Error("This audit has no data to edit.")
-        const [section, ...rest] = path as [keyof Facts | "edits" | "aiPlan", ...Path]
-        const base = `/api/gbp-audit/${id}`
-        try {
-          const res =
-            section === "edits"
-              ? await api.patch<GbpAuditResponse>(`${base}/report-edits`, setIn(d.edits ?? {}, rest, value))
-              : section === "aiPlan"
-                ? await api.patch<GbpAuditResponse>(`${base}/ai-plan`, setIn(d.aiPlan, rest, value))
-                : await api.patch<GbpAuditResponse>(`${base}/facts`, { [section]: setIn(d.facts[section], rest, value) })
-          show(res)
-        } catch (err) {
-          throw new Error(explain(err))
-        }
-      })
-      saveQueue.current = run.catch(() => undefined)
-      return run
-    },
-    [id],
-  )
+  const saveFact = useAuditSave(id, () => dataRef.current, show)
   const resetFacts = async () => {
     setResetting(true)
     try {

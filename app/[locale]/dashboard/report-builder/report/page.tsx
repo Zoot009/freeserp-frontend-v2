@@ -21,6 +21,7 @@ import { RUNS, domainOf } from "@/components/report-builder/runs"
 import { DownloadSections } from "@/components/report-builder/download-sections"
 import { ReportDocument, day, type RunState } from "@/components/report-builder/report-document"
 import { ShareAuditDialog } from "@/components/gbp-audit/share-dialog"
+import { useAuditSave } from "@/components/gbp-audit/inline-edit"
 
 // Every run is checked at most once per tick, one after another: a dozen tools
 // polled every few seconds from one browser would trip the API's per-IP limit.
@@ -224,6 +225,17 @@ export default function ReportBuilderReport() {
     [persist],
   )
 
+  // An edit to the Maps audit's data (the team's inline editing), saved to the audit itself: the section shows the
+  // answer, keeping what the run added to it (the leaderboard).
+  const gbpSave = useAuditSave(
+    runs.gbp?.id,
+    () => runsRef.current.gbp?.data,
+    (res) => {
+      const r = runsRef.current.gbp
+      if (r) setRun("gbp", { ...r, data: { ...r.data, ...res } })
+    },
+  )
+
   // The AI posts, once the Maps audit they're written from is in. AI pictures, when on, are made on the server and fill in.
   const gbpRun = runs.gbp
   const postAsk = useRef(0)
@@ -258,7 +270,8 @@ export default function ReportBuilderReport() {
   }, [imagesPending, loadPosts])
 
   // Once shared, the link follows the report: each section that finishes (and the sample post, once written) is
-  // sent to it as it comes in, so a link handed over the moment the report started fills in by itself.
+  // sent to it as it comes in, so a link handed over the moment the report started fills in by itself. An edit
+  // to the Maps audit's data is sent too.
   const doneRuns = Object.entries(runs)
     .flatMap(([k, r]) => (r?.state === "done" ? [k] : []))
     .sort()
@@ -270,7 +283,7 @@ export default function ReportBuilderReport() {
       api.post(`/api/report-builder/reports/${plan.id}/share`, { data, posts }).catch(() => undefined)
     }, 1500)
     return () => clearTimeout(t)
-  }, [plan?.id, plan?.shareToken, doneRuns, posts])
+  }, [plan?.id, plan?.shareToken, doneRuns, posts, runs.gbp?.data])
 
   // Which sections go to the client, saved with the report.
   const saveSections = () => {
@@ -431,6 +444,7 @@ export default function ReportBuilderReport() {
         onRetry={retry}
         scores={plan.scores}
         onScore={setScore}
+        gbpSave={gbpSave}
       />
 
       {/* Unsaved section choices: a bar floating at the foot of the screen until they're saved or reset. */}

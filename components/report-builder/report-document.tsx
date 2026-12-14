@@ -2,14 +2,14 @@
 
 import { Component, useEffect, useState, type ReactNode } from "react"
 import Image from "next/image"
-import { CheckCircle2, Loader2, RefreshCw, XCircle } from "lucide-react"
+import { CheckCircle2, Loader2, Pencil, RefreshCw, XCircle } from "lucide-react"
 import { applyFigures, figuresOf, type Figure } from "@/lib/report-figures"
 import { def, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey } from "@/lib/report-builder"
 import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
 import { DownloadAll, type PostActions } from "@/components/report-builder/post-card"
 import { CitationsBlock } from "@/components/report-builder/citations"
-import { FigureProvider } from "@/components/gbp-audit/inline-edit"
+import { FigureProvider, InlineEditProvider, type Save } from "@/components/gbp-audit/inline-edit"
 import {
   AdsSection,
   AiPromptsSection,
@@ -173,6 +173,7 @@ export function ReportDocument({
   citations,
   scores = {},
   onScore,
+  gbpSave,
 }: {
   id: string
   createdAt: string
@@ -197,7 +198,10 @@ export function ReportDocument({
   scores?: AdjustedScores
   /** The team's view: change a number, or (null) put the run's back. */
   onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void
+  /** The team's view: saves an edit to the Maps audit's data, as on the audit's own page. */
+  gbpSave?: Save
 }) {
+  const [editingGbp, setEditingGbp] = useState(false)
   // The PDF's file name: the business and the report, not the app's page title.
   useEffect(() => {
     const before = document.title
@@ -256,8 +260,15 @@ export function ReportDocument({
     switch (d) {
       case "gbpAudit":
         return (
+          <InlineEditProvider value={editingGbp && gbpSave ? gbpSave : null}>
           <FigureProvider value={data.edits?.text}>
             <div className="space-y-8">
+              {editingGbp && (
+                <p className="sticky top-2 z-20 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
+                  <b className="font-medium">Editing.</b> Click any outlined value to change it, or double-click a pin on a map for its rank: Enter or clicking away saves, Esc
+                  cancels. The changes are saved to the Maps audit itself.
+                </p>
+              )}
               <GbpPlanSection data={data} />
               <div>
                 <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
@@ -265,6 +276,7 @@ export function ReportDocument({
               </div>
             </div>
           </FigureProvider>
+          </InlineEditProvider>
         )
       case "aiPost":
         return <AiPostSection data={data} posts={posts} actions={postActions} />
@@ -370,7 +382,20 @@ export function ReportDocument({
           promise={def(d).promise}
           included={!off.includes(d)}
           onToggle={onToggle ? () => onToggle(d) : undefined}
-          action={d === "aiPost" && postActions && posts.length > 0 && runOf(d)?.state === "done" ? <DownloadAll posts={posts} client={business} /> : undefined}
+          action={
+            d === "aiPost" && postActions && posts.length > 0 && runOf(d)?.state === "done" ? (
+              <DownloadAll posts={posts} client={business} />
+            ) : d === "gbpAudit" && gbpSave && runOf(d)?.state === "done" ? (
+              <button
+                type="button"
+                onClick={() => setEditingGbp((v) => !v)}
+                aria-pressed={editingGbp}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors print:hidden ${editingGbp ? "bg-brand text-white hover:bg-brand-deep" : "border border-border bg-card hover:bg-muted"}`}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden /> {editingGbp ? "Done editing" : "Edit data"}
+              </button>
+            ) : undefined
+          }
         >
           {/* Keyed by the run's state, so trying again starts the section afresh. */}
           <SectionBoundary key={`${d}:${runOf(d)?.state ?? "new"}`} onRetry={onRetry ? () => onRetry(d) : undefined}>

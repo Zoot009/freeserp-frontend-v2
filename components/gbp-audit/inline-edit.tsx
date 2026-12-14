@@ -13,7 +13,8 @@
 
 import { Children, createContext, useContext, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Loader2, Plus, X } from "lucide-react"
-import { ApiError } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
+import type { Facts, GbpAuditResponse } from "@/lib/gbp-audit"
 
 /** Where a value lives in the facts, section first: ["business", "phone"], ["reviews", "items", 3, "text"]. */
 export type Path = (string | number)[]
@@ -42,6 +43,37 @@ export function Figure({ k, text, long = false, block = false, className = "", c
       {typed ?? children ?? text}
     </Editable>
   )
+}
+
+/**
+ * The save for <InlineEditProvider> on a page showing audit `id` (the audit's
+ * own page, the client report builder). Saves run one at a time, each from the
+ * data the last one returned (`current`), so two quick edits to one section
+ * can't undo each other; `show` gets each answer.
+ */
+export function useAuditSave(id: string | undefined, current: () => GbpAuditResponse | null | undefined, show: (res: GbpAuditResponse) => void): Save {
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  return (path, value) => {
+    const run = queue.current.then(async () => {
+      const d = current()
+      if (!id || !d?.facts) throw new Error("This audit has no data to edit.")
+      const [section, ...rest] = path as [keyof Facts | "edits" | "aiPlan", ...Path]
+      const base = `/api/gbp-audit/${id}`
+      try {
+        show(
+          section === "edits"
+            ? await api.patch<GbpAuditResponse>(`${base}/report-edits`, setIn(d.edits ?? {}, rest, value))
+            : section === "aiPlan"
+              ? await api.patch<GbpAuditResponse>(`${base}/ai-plan`, setIn(d.aiPlan, rest, value))
+              : await api.patch<GbpAuditResponse>(`${base}/facts`, { [section]: setIn(d.facts[section], rest, value) }),
+        )
+      } catch (err) {
+        throw new Error(explain(err))
+      }
+    })
+    queue.current = run.catch(() => undefined)
+    return run
+  }
 }
 
 /** A copy of `obj` with the value at `path` replaced. */
