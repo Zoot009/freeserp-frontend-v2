@@ -187,6 +187,8 @@ export function auditCopyJson(data: GbpAuditResponse, meta: { exportedAt: string
           summary: plan.summary,
           readyToPaste: plan.suggestions ?? null,
           tasks: plan.tasks.map((t) => ({
+            // The checklist's id: the check's own on a one-check task, how PMS ties a task's advice to its check.
+            id: t.id,
             title: t.title,
             status: t.status,
             found: t.found,

@@ -9,6 +9,7 @@ import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
 import { DownloadAll, type PostActions } from "@/components/report-builder/post-card"
 import { CitationsBlock } from "@/components/report-builder/citations"
+import { FigureProvider } from "@/components/gbp-audit/inline-edit"
 import {
   AdsSection,
   AiPromptsSection,
@@ -255,13 +256,15 @@ export function ReportDocument({
     switch (d) {
       case "gbpAudit":
         return (
-          <div className="space-y-8">
-            <GbpPlanSection data={data} />
-            <div>
-              <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
-              {shared ? <CitationsSection data={data} created={citations} /> : <CitationsBlock reportId={id} data={data} />}
+          <FigureProvider value={data.edits?.text}>
+            <div className="space-y-8">
+              <GbpPlanSection data={data} />
+              <div>
+                <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
+                {shared ? <CitationsSection data={data} created={citations} /> : <CitationsBlock reportId={id} data={data} />}
+              </div>
             </div>
-          </div>
+          </FigureProvider>
         )
       case "aiPost":
         return <AiPostSection data={data} posts={posts} actions={postActions} />

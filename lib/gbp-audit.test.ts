@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bestOf, contenders, findLeaderboardRow, gaps, minutesOf, rivalGrid, type Facts, type Grid } from "@/lib/gbp-audit"
+import { bestOf, contenders, findLeaderboardRow, gaps, minutesOf, rivalGrid, withTargetRank, type Facts, type Grid, type GridPoint } from "@/lib/gbp-audit"
 
 const row = (rank: number, title: string, reviewCount: number, rating: number, isTarget = false) => ({
   rank, title, reviewCount, rating, isTarget, cid: null, placeId: null, category: "Cafe", domain: null, website: null, address: null, imageUrl: null,
@@ -97,5 +97,34 @@ describe("minutesOf", () => {
   it("is null when it doesn't say", () => {
     expect(minutesOf("Ongoing")).toBeNull()
     expect(minutesOf(undefined)).toBeNull()
+  })
+})
+
+describe("withTargetRank (the team typing the business's rank at a grid point)", () => {
+  const t = (rank: number, title: string, isTarget = false) => ({ rank, title, rating: 4.5, reviewCount: 10, isTarget })
+  // As in a real point: the top three, and the business at #19.
+  const point: GridPoint = { row: 0, col: 0, lat: 0, lng: 0, isCenter: false, status: "SUCCEEDED", rank: 19, top: [t(1, "A"), t(2, "B"), t(3, "C"), t(19, "You", true)] }
+  const biz = { name: "You", rating: 4.3, reviewCount: 27 }
+  const list = (p: GridPoint) => p.top.map((x) => `${x.rank} ${x.title}`)
+
+  it("moves the business up the list, pushing the ones it passes down one", () => {
+    const up = withTargetRank(point, 2, biz)
+    expect(up.rank).toBe(2)
+    expect(list(up)).toEqual(["1 A", "2 You", "3 B", "4 C"])
+  })
+
+  it("moves it back, the others coming up again, and takes it out for not in the top 20", () => {
+    expect(list(withTargetRank(withTargetRank(point, 2, biz), 19, biz))).toEqual(list(point))
+    const gone = withTargetRank(withTargetRank(point, 1, biz), null, biz)
+    expect(gone.rank).toBeNull()
+    expect(list(gone)).toEqual(["1 A", "2 B", "3 C"])
+  })
+
+  it("adds the business from its profile when it wasn't listed, and makes a failed point a searched one", () => {
+    const failed: GridPoint = { ...point, status: "FAILED", rank: null, top: [t(1, "A"), t(2, "B")] }
+    const next = withTargetRank(failed, 2, biz)
+    expect(next.status).toBe("SUCCEEDED")
+    expect(next.top).toContainEqual({ rank: 2, title: "You", rating: 4.3, reviewCount: 27, isTarget: true })
+    expect(list(next)).toEqual(["1 A", "2 You", "3 B"])
   })
 })

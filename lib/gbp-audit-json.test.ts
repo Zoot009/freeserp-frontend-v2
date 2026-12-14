@@ -54,7 +54,7 @@ describe("Copy JSON (auditCopyJson)", () => {
       generatedAt: meta.exportedAt,
       summary: "Fix the description first.",
       readyToPaste: aiPlan.suggestions,
-      tasks: [{ title: "Phone number check", status: "pass", found: "Listed" }],
+      tasks: [{ id: "phone", title: "Phone number check", status: "pass", found: "Listed" }],
     })
   })
 })

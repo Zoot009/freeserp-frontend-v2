@@ -26,6 +26,7 @@ import {
   usePrintAll,
   type TabKey,
 } from "@/components/gbp-audit/report"
+import { FigureProvider } from "@/components/gbp-audit/inline-edit"
 
 export default function SharedMapsAuditPage() {
   const params = useParams()
@@ -102,6 +103,7 @@ export default function SharedMapsAuditPage() {
   const { facts, report, audit } = data
   return (
     <SharedReportContext.Provider value={{ leaderboard: data.leaderboard ?? null }}>
+      <FigureProvider value={data.edits?.text}>
       <main className="min-h-screen bg-background">
         <div className="mx-auto max-w-[1400px] space-y-5 px-4 py-6 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -134,6 +136,7 @@ export default function SharedMapsAuditPage() {
           </div>
         </div>
       </main>
+      </FigureProvider>
     </SharedReportContext.Provider>
   )
 }

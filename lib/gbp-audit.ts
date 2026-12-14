@@ -204,6 +204,18 @@ export type Check = {
 
 export type CategoryScore = { key: CategoryKey; label: string; score: number | null; passed: number; warned: number; failed: number }
 export type PlanPhase = { window: string; title: string; items: string[] }
+/**
+ * The in-house team's overrides of the worked-out report (backend: ReportEdits
+ * in gbp-audit/report.ts), already applied to `report`. `text` is the
+ * dashboard's own: any figure it shows, by key (components/gbp-audit/inline-edit Figure).
+ */
+export type ReportEdits = {
+  score?: number
+  categories?: Partial<Record<CategoryKey, { label?: string; score?: number }>>
+  checks?: Record<string, Partial<Pick<Check, "label" | "status" | "value" | "detail" | "fix" | "priority">>>
+  plan?: PlanPhase[]
+  text?: Record<string, string>
+}
 
 export type Report = {
   score: number | null
@@ -331,9 +343,12 @@ export type GbpAuditResponse = {
     seconds: number | null
     /** Set when the owner has shared the report by link (owner's view only). */
     shareToken?: string | null
+    /** When the in-house team last edited the data (owner's view only). Null = as Google returned it. */
+    editedAt?: string | null
   }
   facts: Facts | null
   report: Report | null
+  edits?: ReportEdits | null
   /** The AI Optimization Plan, once the owner has generated one. Absent on the demo. */
   aiPlan?: AiPlan | null
   /** One is being written: poll until this is false. */
@@ -416,6 +431,27 @@ export function verdict(score: number): string {
 }
 
 /** Where a grid point sits relative to the business, in words. */
+/**
+ * A grid point with the business moved to `rank` (null: not in the results),
+ * and its list of who ranks there moved with it, as Google's list would: the
+ * businesses it now passes go down one, the ones below where it was come up
+ * one. The business's own row is kept if it was listed, else made from `business`.
+ */
+export function withTargetRank(point: GridPoint, rank: number | null, business: { name: string; rating: number | null; reviewCount: number | null }): GridPoint {
+  const own = point.top.find((t) => t.isTarget)
+  const from = own?.rank ?? point.rank
+  const others = point.top
+    .filter((t) => !t.isTarget)
+    .map((t) => {
+      let r = t.rank
+      if (from != null && r > from) r -= 1
+      if (rank != null && r >= rank) r += 1
+      return r === t.rank ? t : { ...t, rank: r }
+    })
+  const you = rank == null ? [] : [{ ...(own ?? { title: business.name, rating: business.rating, reviewCount: business.reviewCount, isTarget: true }), rank }]
+  return { ...point, status: "SUCCEEDED", rank, top: [...others, ...you].sort((a, z) => a.rank - z.rank) }
+}
+
 export function pointPlace(row: number, col: number, size: number): string {
   const mid = (size - 1) / 2
   if (row === mid && col === mid) return "At the business"

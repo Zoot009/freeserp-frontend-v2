@@ -1,15 +1,17 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { useLocale } from "next-intl"
 import Link from "next/link"
-import { ArrowLeft, Check, ChevronDown, Copy, ExternalLink, FileJson, Printer, RefreshCw, Share2, XCircle } from "lucide-react"
+import { ArrowLeft, Check, ChevronDown, Copy, ExternalLink, FileJson, ListTree, Pencil, Printer, RefreshCw, RotateCcw, Share2, XCircle } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { downloadJSON } from "@/lib/csv"
 import { CREDIT_ACTION_KEYS, notifyCreditsChanged, quoteCredits, useCreditRates } from "@/lib/credits"
-import { CACHE_DAYS, isRunning, type GbpAuditResponse } from "@/lib/gbp-audit"
+import { CACHE_DAYS, isRunning, type Facts, type GbpAuditResponse } from "@/lib/gbp-audit"
+import { EditButton, Editable, explain, FigureProvider, InlineEditProvider, setIn, without, type Path } from "@/components/gbp-audit/inline-edit"
+import { ConfirmDialog } from "@/components/dashboard/confirm-dialog"
 import { auditCopyJson } from "@/lib/gbp-audit-json"
 import type { CompetitorLeaderboard, Scan } from "@/components/maps-tracker/types"
 import { Button } from "@/components/ui/button"
@@ -97,6 +99,53 @@ export default function GoogleMapsAuditReportPage() {
   const pollGenRef = useRef(0)
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const failuresRef = useRef(0)
+  // Inline editing (in-house team only): on while `editing`. Saves run one at a time, each from what the
+  // last one returned, so two quick edits to one section can't undo each other. A path starting "edits"
+  // is an override of the worked-out report, "aiPlan" the AI plan; anything else is a section of the facts.
+  const [editing, setEditing] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const dataRef = useRef<GbpAuditResponse | null>(null)
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const show = (res: GbpAuditResponse) => {
+    dataRef.current = res
+    setData(res)
+  }
+  const saveFact = useCallback(
+    (path: Path, value: unknown) => {
+      const run = saveQueue.current.then(async () => {
+        const d = dataRef.current
+        if (!d?.facts) throw new Error("This audit has no data to edit.")
+        const [section, ...rest] = path as [keyof Facts | "edits" | "aiPlan", ...Path]
+        const base = `/api/gbp-audit/${id}`
+        try {
+          const res =
+            section === "edits"
+              ? await api.patch<GbpAuditResponse>(`${base}/report-edits`, setIn(d.edits ?? {}, rest, value))
+              : section === "aiPlan"
+                ? await api.patch<GbpAuditResponse>(`${base}/ai-plan`, setIn(d.aiPlan, rest, value))
+                : await api.patch<GbpAuditResponse>(`${base}/facts`, { [section]: setIn(d.facts[section], rest, value) })
+          show(res)
+        } catch (err) {
+          throw new Error(explain(err))
+        }
+      })
+      saveQueue.current = run.catch(() => undefined)
+      return run
+    },
+    [id],
+  )
+  const resetFacts = async () => {
+    setResetting(true)
+    try {
+      show(await api.delete<GbpAuditResponse>(`/api/gbp-audit/${id}/facts`))
+      setConfirmReset(false)
+    } catch (err) {
+      setError(explain(err))
+    } finally {
+      setResetting(false)
+    }
+  }
 
   // The tab lives in the hash, so a link or a reload lands on the same one.
   useEffect(() => {
@@ -128,7 +177,7 @@ export default function GoogleMapsAuditReportPage() {
       if (gen !== pollGenRef.current) return
       failuresRef.current = 0
       setError("")
-      setData(res)
+      show(res)
       if (aiWaitRef.current !== undefined && !res.aiPlanPending) {
         // Done: a plan that didn't change means it failed, and its credits came back.
         if ((res.aiPlan?.generatedAt ?? null) === aiWaitRef.current) setAiError("The AI couldn't write a plan this time, and you weren't charged. Please try again.")
@@ -275,6 +324,11 @@ export default function GoogleMapsAuditReportPage() {
         </Button>
         {!running && (
           <div className="flex flex-wrap gap-2">
+            {user.inhouse && !isDemo && audit.status === "COMPLETED" && facts && (
+              <button type="button" className={editing ? heroButtonPrimary : heroButton} onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
+                <Pencil className="h-3.5 w-3.5" /> {editing ? "Done editing" : "Edit data"}
+              </button>
+            )}
             {mapsUrl && (
               <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className={heroButton}>
                 <ExternalLink className="h-3.5 w-3.5" /> Open on Google Maps
@@ -328,13 +382,42 @@ export default function GoogleMapsAuditReportPage() {
           </div>
         )}
       </div>
+      {editing && (
+        <div className="sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
+          <span className="min-w-0 flex-1">
+            <b className="font-medium">Editing.</b> Click any outlined value to change it, or double-click a pin on a map for its rank: Enter or clicking away saves, Esc cancels. Scores, checks and
+            the plan follow the data after each save, unless you type them yourself; clear a typed figure to get the worked-out one back.
+          </span>
+          <Link href={`/dashboard/google-maps-audit/${audit.id}/edit`} className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+            <ListTree className="h-3.5 w-3.5" /> All fields
+          </Link>
+          {audit.editedAt && (
+            <button type="button" className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground" onClick={() => setConfirmReset(true)}>
+              <RotateCcw className="h-3.5 w-3.5" /> Reset to Google&apos;s data
+            </button>
+          )}
+          <button type="button" className={heroButtonPrimary} onClick={() => setEditing(false)}>
+            Done
+          </button>
+        </div>
+      )}
+      <InlineEditProvider value={editing && facts ? saveFact : null}>
+      <FigureProvider value={data.edits?.text}>
       <ReportHero data={data} onOpenPlan={() => openTab("plan")} />
 
       <div className="mt-5 space-y-5">
         {error && <Alarm>{error}</Alarm>}
         {running && <Progress step={audit.progress?.step ?? null} />}
         {audit.status === "FAILED" && audit.error && <Alarm>{audit.error}</Alarm>}
-        {facts?.notes.map((n) => <Notice key={n}>{n}</Notice>)}
+        {facts?.notes.map((n, i) => (
+          <Notice key={i}>
+            <Editable path={["notes", i]} value={n} kind="long" required>
+              {n}
+            </Editable>{" "}
+            <EditButton remove path={["notes"]} next={() => without(facts.notes, i)} label="Remove this note" />
+          </Notice>
+        ))}
+        {facts && <EditButton path={["notes"]} next={() => [...facts.notes, "A note for the client."]} label="Add a note" />}
 
         {facts && report && (
           <>
@@ -349,7 +432,10 @@ export default function GoogleMapsAuditReportPage() {
               aiPlan={{ generate: guard(generatePlan), pending: aiStarting || !!data.aiPlanPending, error: aiError }}
             />
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Data from Google via DataForSEO, fetched {new Date(facts.fetchedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+              Data from Google via DataForSEO, fetched{" "}
+              <Editable path={["fetchedAt"]} value={facts.fetchedAt} kind="date" required>
+                {new Date(facts.fetchedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}
+              </Editable>
               {audit.fromCache ? `; the profile and reviews were reused from the ${CACHE_DAYS}-day cache and not charged` : ""}. The rank grid is a Google Maps
               Tracker scan. The profile score is FreeSERP&apos;s weighted checklist, not a score Google publishes.
             </p>
@@ -359,6 +445,18 @@ export default function GoogleMapsAuditReportPage() {
           </>
         )}
       </div>
+      </FigureProvider>
+      </InlineEditProvider>
+      <ConfirmDialog
+        open={confirmReset}
+        title="Reset to Google's data?"
+        body="Every edit to this audit's data and report is undone (the AI plan keeps its edits until it is generated again). The report, its shared link and the client report builder go back to what the audit fetched."
+        confirmLabel="Reset"
+        danger
+        busy={resetting}
+        onConfirm={resetFacts}
+        onClose={() => setConfirmReset(false)}
+      />
       <ShareAuditDialog
         auditId={audit.id}
         shareToken={audit.shareToken ?? null}

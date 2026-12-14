@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Map, AdvancedMarker } from "@vis.gl/react-google-maps"
 import { MapPinOff } from "lucide-react"
 import { SafeMap } from "@/components/maps-tracker/safe-map"
@@ -238,6 +238,7 @@ export function ScanMap({
   radiusMeters,
   pins,
   onPinClick,
+  onPinDoubleClick,
   defaultZoom = 14,
   showCenterMarker = true,
   onCenterChange,
@@ -257,6 +258,8 @@ export function ScanMap({
   /** When null, idle preview pins are generated locally (pre-scan). Once a scan exists, pass its live points. */
   pins: MapPinData[] | null
   onPinClick?: (pin: MapPinData) => void
+  /** Given, a double-click on a scored pin calls it instead of zooming the map (the Maps audit's team edit). */
+  onPinDoubleClick?: (pin: MapPinData) => void
   /** Initial zoom before any fitBounds call — lower before a location is picked so the map isn't zoomed into an arbitrary fallback point. */
   defaultZoom?: number
   /** False before a real business location is chosen — there's nothing to mark yet. */
@@ -289,6 +292,22 @@ export function ScanMap({
   rankOverride?: Map<string, number | null> | null
 }) {
   const spacingMeters = deriveSpacingMeters(gridSize, radiusMeters)
+
+  // A double-click is told from two clicks: the map takes a pin's own
+  // dblclick before React sees it. One click can arrive twice (the marker's
+  // gmp-click and its button's), so a repeat inside 60ms is the same click.
+  const lastClick = useRef<{ key: string; at: number } | null>(null)
+  const clickPin = (p: MapPinData) => {
+    const key = `${p.row}:${p.col}`
+    const now = performance.now()
+    const prev = lastClick.current?.key === key ? now - lastClick.current.at : Infinity
+    if (prev < 60) return
+    lastClick.current = { key, at: now }
+    if (onPinDoubleClick && prev < 450) {
+      lastClick.current = null
+      onPinDoubleClick(p)
+    } else if (p.status === "SUCCEEDED") onPinClick?.(p)
+  }
 
   // Stable identity so the pins don't re-render needlessly on each two-second
   // poll.
@@ -384,6 +403,8 @@ export function ScanMap({
       // thing the map exists to show. This stops them being interactive; it
       // does NOT hide them — that needs a cloud map style, see DEFAULT_MAP_ID.
       clickableIcons={false}
+      // A double-click on a pin edits it rather than zooming in.
+      disableDoubleClickZoom={!!onPinDoubleClick}
       onIdle={(e) => setMapInstance(e.map)}
       onDragstart={() => setUserMoved(true)}
       style={{ width: "100%", height: "100%" }}
@@ -410,7 +431,9 @@ export function ScanMap({
           // report wants none of that while still letting a reader open a
           // point to see what ranked there. Whether pins are clickable is
           // decided by whether a caller passed onPinClick.
-          onClick={onPinClick && p.status === "SUCCEEDED" ? () => onPinClick(p) : undefined}
+          onClick={
+            (onPinClick && p.status === "SUCCEEDED") || (onPinDoubleClick && (p.status === "SUCCEEDED" || p.status === "FAILED")) ? () => clickPin(p) : undefined
+          }
         />
       ))}
     </Map>

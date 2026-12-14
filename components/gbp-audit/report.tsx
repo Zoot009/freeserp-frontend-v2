@@ -18,6 +18,7 @@ import { useCompetitors } from "@/components/maps-tracker/use-competitors"
 import type { Scan } from "@/components/maps-tracker/types"
 import { PointDetail, RankGridView, RankLegend, gridPointKey } from "@/components/gbp-audit/rank-grid"
 import { api } from "@/lib/api"
+import { EditButton, Editable, Figure, setIn, today, useFigures, useInlineEdit, without, type Path } from "@/components/gbp-audit/inline-edit"
 import { CREDIT_ACTION_KEYS, quoteCredits, useCreditRates } from "@/lib/credits"
 import { StatCard } from "@/components/dashboard/stat-card"
 import { Hint, InfoHint } from "@/components/dashboard/widget"
@@ -35,6 +36,7 @@ import {
   pointPlace,
   findLeaderboardRow,
   rivalGrid,
+  withTargetRank,
   bestOf,
   contenders,
   gaps,
@@ -249,24 +251,60 @@ function StatusIcon({ status }: { status: CheckStatus }) {
   return <Icon className={`mt-0.5 h-[15px] w-[15px] shrink-0 ${tone}`} aria-label={STATUS_LABEL[status]} />
 }
 
+const STATUSES = ["pass", "warn", "fail", "unknown"] as const
+const PRIORITIES = ["high", "medium", "low"] as const
+
+/** A check's field as the team may override it (edits.checks), wherever the check is shown. */
+function CheckField({ check, field, kind, children }: { check: Check; field: "label" | "value" | "detail" | "fix" | "status" | "priority"; kind?: "long" | { options: readonly string[] }; children: ReactNode }) {
+  return (
+    <Editable path={["edits", "checks", check.id, field]} value={check[field]} kind={kind} placeholder={field === "fix" ? "Add a fix" : "Add"}>
+      {children}
+    </Editable>
+  )
+}
+
 /** One check: what it is, what we found, why it matters and the fix. */
 export function CheckRow({ check: c, showPriority = true }: { check: Check; showPriority?: boolean }) {
+  const edit = useInlineEdit()
   return (
     <div className="flex items-start gap-3 px-4 py-3">
-      <StatusIcon status={c.status} />
+      <CheckField check={c} field="status" kind={{ options: STATUSES }}>
+        <StatusIcon status={c.status} />
+      </CheckField>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-3">
           <b className="text-[13px] font-medium">
-            {c.label}
+            <CheckField check={c} field="label">
+              {c.label}
+            </CheckField>
             {c.manual && <span className="ml-2 rounded-[5px] bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">Check yourself</span>}
           </b>
           <span className="flex shrink-0 items-center gap-2">
-            <span className="max-w-[220px] truncate text-xs text-muted-foreground">{c.value}</span>
-            {showPriority && (c.status === "fail" || c.status === "warn") && <PriorityBadge priority={c.priority} />}
+            <span className="max-w-[220px] truncate text-xs text-muted-foreground">
+              <CheckField check={c} field="value">
+                {c.value}
+              </CheckField>
+            </span>
+            {showPriority && (c.status === "fail" || c.status === "warn" || edit) && (
+              <CheckField check={c} field="priority" kind={{ options: PRIORITIES }}>
+                <PriorityBadge priority={c.priority} />
+              </CheckField>
+            )}
           </span>
         </div>
-        <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">{c.detail}</p>
-        {c.fix && <p className="mt-1 text-[13px] leading-relaxed text-foreground">→ {c.fix}</p>}
+        <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
+          <CheckField check={c} field="detail" kind="long">
+            {c.detail}
+          </CheckField>
+        </p>
+        {(c.fix || edit) && (
+          <p className="mt-1 text-[13px] leading-relaxed text-foreground">
+            →{" "}
+            <CheckField check={c} field="fix" kind="long">
+              {c.fix}
+            </CheckField>
+          </p>
+        )}
       </div>
     </div>
   )
@@ -304,11 +342,14 @@ export function ReportHero({ data, onOpenPlan }: { data: GbpAuditResponse; /** O
   // Only a keyword the user typed. Left blank, the audit uses the primary
   // category, which the line already shows.
   const customKeyword = audit.keyword
+  const edit = useInlineEdit()
   return (
     <section className="flex flex-col gap-4 rounded-[10px] border border-border bg-card p-4 shadow-sm md:flex-row md:items-center md:gap-6">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         {b ? (
-          <BusinessTile business={b} size={112} />
+          <Editable path={["business", "logo"]} value={b.logo ?? b.mainImage} placeholder="Photo URL" className="inline-block shrink-0">
+            <BusinessTile business={b} size={112} />
+          </Editable>
         ) : (
           <div className="grid h-28 w-28 shrink-0 place-items-center rounded-[10px] bg-muted text-muted-foreground" aria-hidden>
             <MapPin className="h-7 w-7" />
@@ -316,8 +357,18 @@ export function ReportHero({ data, onOpenPlan }: { data: GbpAuditResponse; /** O
         )}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="text-lg font-semibold leading-snug tracking-[-0.01em]">{b?.name ?? audit.name ?? "Reading the profile…"}</h1>
-            {b?.isClaimed === true && (
+            <h1 className="text-lg font-semibold leading-snug tracking-[-0.01em]">
+              {b ? (
+                <Editable path={["business", "name"]} value={b.name} required>
+                  {b.name}
+                </Editable>
+              ) : (
+                (audit.name ?? "Reading the profile…")
+              )}
+            </h1>
+            {b && (
+              <Editable path={["business", "isClaimed"]} value={b.isClaimed} kind="tristate" placeholder="Claimed?">
+            {b.isClaimed === true && (
               <Hint text="The owner has verified this business on Google Business Profile. Only they can edit its details, post updates and reply to reviews.">
                 <button type="button" className="inline-flex cursor-help items-center gap-1 rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-700 dark:text-green-400">
                   <BadgeCheck className="h-3 w-3" /> Claimed
@@ -331,11 +382,15 @@ export function ReportHero({ data, onOpenPlan }: { data: GbpAuditResponse; /** O
                 </button>
               </Hint>
             )}
+              </Editable>
+            )}
           </div>
           {b && (
             <>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-                {b.category && <span>{b.category}</span>}
+                <Editable path={["business", "category"]} value={b.category} placeholder="Primary category">
+                  {b.category && <span>{b.category}</span>}
+                </Editable>
                 {customKeyword && (
                   <span>
                     Keyword: <span className="font-medium text-foreground">{customKeyword}</span>
@@ -343,45 +398,66 @@ export function ReportHero({ data, onOpenPlan }: { data: GbpAuditResponse; /** O
                 )}
               </div>
               <div className="mt-2 flex flex-col gap-1 text-[13px] text-foreground/80">
-                {b.address && (
+                {(b.address || edit) && (
                   <span className="flex min-w-0 items-start gap-1.5">
-                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" /> <span className="leading-snug">{b.address}</span>
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />{" "}
+                    <Editable path={["business", "address"]} value={b.address} placeholder="Address">
+                      <span className="leading-snug">{b.address}</span>
+                    </Editable>
                   </span>
                 )}
                 <span className="flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {b.phone ? <span className="tabular-nums">{b.phone}</span> : <span className="text-red-500">No phone</span>}
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />{" "}
+                  <Editable path={["business", "phone"]} value={b.phone}>
+                    {b.phone ? <span className="tabular-nums">{b.phone}</span> : <span className="text-red-500">No phone</span>}
+                  </Editable>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  {b.website ? (
-                    <ExtLink href={b.website} className="text-brand">
-                      {hostOf(b.website)}
-                    </ExtLink>
-                  ) : (
-                    <span className="text-red-500">No website</span>
-                  )}
+                  <Editable path={["business", "website"]} value={b.website}>
+                    {b.website ? (
+                      <ExtLink href={b.website} className="text-brand">
+                        {hostOf(b.website)}
+                      </ExtLink>
+                    ) : (
+                      <span className="text-red-500">No website</span>
+                    )}
+                  </Editable>
                 </span>
               </div>
             </>
           )}
         </div>
       </div>
-      {b?.rating != null && (
+      {b && (b.rating != null || edit) && (
         <div className="flex shrink-0 flex-col gap-1.5 md:items-end">
           <div className="flex items-center gap-2">
-            <b className="text-3xl font-semibold leading-none tracking-tight tabular-nums">{b.rating.toFixed(1)}</b>
-            <Stars value={b.rating} size="h-[18px] w-[18px]" />
+            <b className="text-3xl font-semibold leading-none tracking-tight tabular-nums">
+              <Editable path={["business", "rating"]} value={b.rating} kind="number" placeholder="Rating">
+                {b.rating?.toFixed(1)}
+              </Editable>
+            </b>
+            {b.rating != null && <Stars value={b.rating} size="h-[18px] w-[18px]" />}
           </div>
           <span className="inline-flex items-center gap-2 text-base text-muted-foreground">
             <EngineMark id="google" label="Google" size={18} />
-            Reviews <span className="font-medium text-foreground tabular-nums">({b.reviewCount?.toLocaleString() ?? 0})</span>
+            Reviews{" "}
+            <span className="font-medium text-foreground tabular-nums">
+              (
+              <Editable path={["business", "reviewCount"]} value={b.reviewCount} kind="number">
+                {b.reviewCount?.toLocaleString() ?? 0}
+              </Editable>
+              )
+            </span>
           </span>
         </div>
       )}
       {report?.score != null && (
         // Coloured by the score itself: red under 50, yellow to 79, green from 80.
         <div className={`flex shrink-0 items-center gap-5 rounded-xl py-3.5 pl-3.5 pr-6 ring-1 ${HEALTH_BAND(report.score).box}`}>
-          <ScoreRing score={report.score} size={120} stroke={10} ringClass={HEALTH_BAND(report.score).ring} numberClass={HEALTH_BAND(report.score).text} showMax />
+          <Editable path={["edits", "score"]} value={report.score} kind="number" className="inline-block rounded-full">
+            <ScoreRing score={report.score} size={120} stroke={10} ringClass={HEALTH_BAND(report.score).ring} numberClass={HEALTH_BAND(report.score).text} showMax />
+          </Editable>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-[17px] font-semibold leading-tight">
               Profile health
@@ -392,17 +468,17 @@ export function ReportHero({ data, onOpenPlan }: { data: GbpAuditResponse; /** O
             </div>
             {data.previous?.score != null && data.previous.score !== report.score && (
               <div className="mt-0.5 text-xs text-muted-foreground">
-                {report.score > data.previous.score ? "Up" : "Down"} {Math.abs(report.score - data.previous.score)} since {fmtDay(data.previous.createdAt)}
+                <Figure k="hero.change" text={`${report.score > data.previous.score ? "Up" : "Down"} ${Math.abs(report.score - data.previous.score)} since ${fmtDay(data.previous.createdAt)}`} />
               </div>
             )}
             {report.findings.length > 0 &&
               (onOpenPlan ? (
                 <button type="button" onClick={onOpenPlan} className="mt-1.5 text-[13px] font-medium text-brand hover:underline print:no-underline">
-                  {report.findings.length} {report.findings.length === 1 ? "thing" : "things"} to improve →
+                  <Figure k="hero.toImprove" text={`${report.findings.length} ${report.findings.length === 1 ? "thing" : "things"} to improve`} /> →
                 </button>
               ) : (
                 <div className="mt-1.5 text-[13px] text-muted-foreground">
-                  {report.findings.length} {report.findings.length === 1 ? "thing" : "things"} to improve
+                  <Figure k="hero.toImprove" text={`${report.findings.length} ${report.findings.length === 1 ? "thing" : "things"} to improve`} />
                 </div>
               ))}
           </div>
@@ -499,6 +575,28 @@ export function Tabs({
 
 const rankLabel = (vis: NonNullable<Facts["visibility"]>) => (vis.rank !== null ? `#${vis.rank}` : `${vis.depth}+`)
 
+/** The local-rank stat's label and figure, each editable. */
+const rankStat = (vis: Facts["visibility"]) => ({
+  label: vis ? (
+    <>
+      Rank for “
+      <Editable path={["visibility", "keyword"]} value={vis.keyword} required>
+        {vis.keyword}
+      </Editable>
+      ”
+    </>
+  ) : (
+    "Local rank"
+  ),
+  value: vis ? (
+    <Editable path={["visibility", "rank"]} value={vis.rank} kind="number" placeholder="Not ranked">
+      {rankLabel(vis)}
+    </Editable>
+  ) : (
+    "—"
+  ),
+})
+
 export function Overview({ data, report, onOpen, printing = false }: { data: GbpAuditResponse; report: Report; onOpen: (t: TabKey) => void; printing?: boolean }) {
   const facts = data.facts!
   const b = facts.business
@@ -515,17 +613,16 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
           compact
           label="Owner replies"
           hint={`Of the ${rs.sampled} newest reviews, how many the owner has replied to. Replies show searchers, and Google, that the business is active.`}
-          value={rs.responseRate !== null ? `${Math.round(rs.responseRate * 100)}%` : "—"}
+          value={<Figure k="overview.replies" text={rs.responseRate !== null ? `${Math.round(rs.responseRate * 100)}%` : "—"} />}
           tone="text-foreground"
-          caption={rs.sampled ? `${rs.replied} of ${rs.sampled} newest reviews` : "No reviews to read"}
+          caption={<Figure k="overview.repliesCaption" text={rs.sampled ? `${rs.replied} of ${rs.sampled} newest reviews` : "No reviews to read"} />}
           fill={rs.responseRate !== null ? rs.responseRate * 100 : null}
           fillClass={rs.responseRate !== null ? scoreFill(rs.responseRate * 100) : undefined}
         />
         <StatCard
           compact
-          label={vis ? `Rank for “${vis.keyword}”` : "Local rank"}
+          {...rankStat(vis)}
           hint="Where the business ranks on Google Maps for the keyword, searched from its own location. 20+ means it isn't in the top 20."
-          value={vis ? rankLabel(vis) : "—"}
           tone={vis?.rank != null && vis.rank <= 3 ? "text-green-600 dark:text-green-400" : "text-foreground"}
           caption={vis ? "At the business’s location" : "Ranking check didn't run"}
         />
@@ -533,9 +630,17 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
           compact
           label="Grid visibility"
           hint={`How visible the business is across the ${grid?.points.length ?? 9} grid points: top-3 spots count fully, lower ranks less.`}
-          value={m?.visibility != null ? `${Math.round(m.visibility)}%` : "—"}
+          value={m ? <Metric field="visibility" value={m.visibility}>{m.visibility != null ? `${Math.round(m.visibility)}%` : "—"}</Metric> : "—"}
           tone="text-foreground"
-          caption={m ? `Top 3 at ${m.top3Points} of ${m.scoredPoints} points` : "No grid for this audit"}
+          caption={
+            m ? (
+              <>
+                Top 3 at <Metric field="top3Points" value={m.top3Points} /> of <Metric field="scoredPoints" value={m.scoredPoints} /> points
+              </>
+            ) : (
+              "No grid for this audit"
+            )
+          }
           fill={m?.visibility ?? null}
           fillClass={m?.visibility != null ? scoreFill(m.visibility) : undefined}
         />
@@ -543,9 +648,13 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
           compact
           label="Issues found"
           hint="Checks that failed or need attention, by how much they matter."
-          value={report.findings.length}
+          value={<Figure k="overview.issues" text={report.findings.length} />}
           tone="text-foreground"
-          caption={issues.length ? issues.map((x, i) => [i > 0 && " · ", x]) : "Nothing to fix"}
+          caption={
+            <Figure k="overview.issuesCaption" text={issues.length ? ["high", "medium", "low"].filter((p) => by(p as Priority) > 0).map((p) => `${by(p as Priority)} ${p}`).join(" · ") : "Nothing to fix"}>
+              {issues.length ? issues.map((x, i) => [i > 0 && " · ", x]) : "Nothing to fix"}
+            </Figure>
+          }
         />
       </div>
 
@@ -568,7 +677,7 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
           hint="The issues that matter most, highest priority first."
           meta={
             <button type="button" className={LINK} onClick={() => onOpen("profile")}>
-              All {report.checks.length} checks
+              <Figure k="overview.allChecks" text={`All ${report.checks.length} checks`} />
             </button>
           }
           flush
@@ -598,6 +707,24 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
   )
 }
 
+/** A category's name or score as the team may override it (edits.categories); a typed score counts in the overall one. */
+function CategoryField({ category: c, field }: { category: Report["categories"][number]; field: "label" | "score" }) {
+  return (
+    <Editable path={["edits", "categories", c.key, field]} value={c[field]} kind={field === "score" ? "number" : "text"}>
+      {field === "score" ? (c.score ?? "—") : c.label}
+    </Editable>
+  )
+}
+
+/** One of the grid's headline numbers (facts grid.metrics): typed, it stays until a point of the grid is edited. */
+function Metric({ field, value, children }: { field: keyof Grid["metrics"]; value: number | null; children?: ReactNode }) {
+  return (
+    <Editable path={["grid", "metrics", field]} value={value} kind="number" placeholder="—">
+      {children ?? value ?? "—"}
+    </Editable>
+  )
+}
+
 function CategoryHealth({ report }: { report: Report }) {
   return (
     <Panel title="Health by category" hint="Each category's checks, weighted. Anything we couldn't verify is left out rather than counted against you.">
@@ -607,10 +734,16 @@ function CategoryHealth({ report }: { report: Report }) {
           return (
             <li key={c.key}>
               <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
-                <span className="font-medium">{c.label}</span>
+                <span className="font-medium">
+                  <CategoryField category={c} field="label" />
+                </span>
                 <span className="flex items-baseline gap-2">
-                  <span className="text-xs text-muted-foreground">{toFix ? `${toFix} to fix` : "All clear"}</span>
-                  <span className={`w-7 text-right font-semibold tabular-nums ${c.score !== null ? scoreText(c.score) : "text-muted-foreground"}`}>{c.score ?? "—"}</span>
+                  <span className="text-xs text-muted-foreground">
+                    <Figure k={`category.${c.key}.toFix`} text={toFix ? `${toFix} to fix` : "All clear"} />
+                  </span>
+                  <span className={`min-w-7 text-right font-semibold tabular-nums ${c.score !== null ? scoreText(c.score) : "text-muted-foreground"}`}>
+                    <CategoryField category={c} field="score" />
+                  </span>
                 </span>
               </div>
               {c.score !== null ? <Bar value={c.score} fill={scoreFill(c.score)} /> : <span className="block h-1.5 rounded-full bg-muted" />}
@@ -631,7 +764,15 @@ function Strengths({ report }: { report: Report }) {
           <li key={s.id} className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-[13px] w-[13px] shrink-0 text-green-600 dark:text-green-400" />
             <span>
-              {s.label} <span className="text-muted-foreground">· {s.value}</span>
+              <CheckField check={s} field="label">
+                {s.label}
+              </CheckField>{" "}
+              <span className="text-muted-foreground">
+                ·{" "}
+                <CheckField check={s} field="value">
+                  {s.value}
+                </CheckField>
+              </span>
             </span>
           </li>
         ))}
@@ -658,11 +799,31 @@ function ProfileFacts({ facts }: { facts: Facts }) {
     >
       <KeyValues
         rows={[
-          ["Categories", b.category ? 1 + b.additionalCategories.length : missing("None")],
-          ["Photos", (b.totalPhotos ?? 0) >= 50 ? (b.totalPhotos ?? 0) : missing(String(b.totalPhotos ?? 0))],
-          ["Attributes", b.attributes.reduce((n, g) => n + g.items.length, 0)],
-          ["Hours", !b.hours ? missing("Not set") : today ? (today.open.length ? `${short(today.day)} ${today.open.join(", ")}` : `Closed ${short(today.day)}`) : "Set"],
-          ["Description", b.description ? `${b.description.length} chars` : missing("None")],
+          [
+            "Categories",
+            <Figure key="c" k="facts.categories" text={b.category ? 1 + b.additionalCategories.length : "None"}>
+              {b.category ? 1 + b.additionalCategories.length : missing("None")}
+            </Figure>,
+          ],
+          [
+            "Photos",
+            <Editable key="p" path={["business", "totalPhotos"]} value={b.totalPhotos} kind="number">
+              {(b.totalPhotos ?? 0) >= 50 ? (b.totalPhotos ?? 0) : missing(String(b.totalPhotos ?? 0))}
+            </Editable>,
+          ],
+          ["Attributes", <Figure key="a" k="facts.attributes" text={b.attributes.reduce((n, g) => n + g.items.length, 0)} />],
+          [
+            "Hours",
+            <Figure key="h" k="facts.hours" text={!b.hours ? "Not set" : today ? (today.open.length ? `${short(today.day)} ${today.open.join(", ")}` : `Closed ${short(today.day)}`) : "Set"}>
+              {!b.hours ? missing("Not set") : undefined}
+            </Figure>,
+          ],
+          [
+            "Description",
+            <Figure key="d" k="facts.description" text={b.description ? `${b.description.length} chars` : "None"}>
+              {b.description ? undefined : missing("None")}
+            </Figure>,
+          ],
         ]}
       />
     </Panel>
@@ -693,10 +854,19 @@ export function GridPanel({
 }) {
   const [selected, setSelected] = useState<string | null>(null)
   const shared = useContext(SharedReportContext) || forClient
+  const edit = useInlineEdit()
   const m = grid.metrics
   return (
     <Panel
-      title={`Your business · “${grid.keyword}”`}
+      title={
+        <>
+          Your business · “
+          <Editable path={["grid", "keyword"]} value={grid.keyword} required>
+            {grid.keyword}
+          </Editable>
+          ”
+        </>
+      }
       hint={`A ${grid.gridSize}×${grid.gridSize} Google Maps Tracker scan: the keyword searched on Google Maps from ${grid.points.length} points around the business. Click a pin to see who ranks there.`}
       meta={
         <>
@@ -715,17 +885,24 @@ export function GridPanel({
       className={className}
     >
       <div className={`grid gap-5 ${large ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "md:grid-cols-[minmax(0,1fr)_300px]"}`}>
-        <RankGridView grid={grid} unit={unitFor(facts.business)} selected={selected} onSelect={setSelected} size={large ? "lg" : "md"} />
+        <RankGridView
+          grid={grid}
+          unit={unitFor(facts.business)}
+          selected={selected}
+          onSelect={setSelected}
+          size={large ? "lg" : "md"}
+          onRankChange={edit ? (p, rank) => edit(["grid", "points", grid.points.indexOf(p)], withTargetRank(p, rank, facts.business)) : undefined}
+        />
         <div className="min-w-0 space-y-4">
           <KeyValues
             rows={[
-              ["Visibility", m.visibility !== null ? `${Math.round(m.visibility)}%` : "—"],
-              ["Top 3 at", `${m.top3Points} of ${m.scoredPoints} points`],
-              ["Found at", `${m.foundPoints} of ${m.scoredPoints} points`],
-              ["Avg. rank where found", m.arp !== null ? m.arp.toFixed(1) : "—"],
+              ["Visibility", <Metric key="v" field="visibility" value={m.visibility}>{m.visibility !== null ? `${Math.round(m.visibility)}%` : "—"}</Metric>],
+              ["Top 3 at", <Fragment key="t"><Metric field="top3Points" value={m.top3Points} /> of <Metric field="scoredPoints" value={m.scoredPoints} /> points</Fragment>],
+              ["Found at", <Fragment key="f"><Metric field="foundPoints" value={m.foundPoints} /> of {m.scoredPoints} points</Fragment>],
+              ["Avg. rank where found", <Metric key="a" field="arp" value={m.arp}>{m.arp !== null ? m.arp.toFixed(1) : "—"}</Metric>],
             ]}
           />
-          <PointDetail grid={grid} pointKey={selected} />
+          <PointDetail grid={grid} pointKey={selected} business={facts.business} />
           {large && <PointList grid={grid} selected={selected} onSelect={setSelected} />}
         </div>
       </div>
@@ -769,15 +946,19 @@ export function RivalGrids({ facts }: { facts: Facts }) {
   const fetched = useCompetitors(shared ? null : (grid?.scanId ?? null), keywordId, !shared && !!grid?.scanId)
   const leaderboard = shared ? (shared.leaderboard ?? null) : fetched.leaderboard
   const loading = shared ? false : fetched.loading
+  const typed = useFigures()
+  const edit = useInlineEdit()
   if (!grid?.scanId) return null
 
   const unit = unitFor(facts.business)
+  const results = facts.visibility?.results ?? []
   const rivals = mapsResults(facts)
     .filter((r) => !r.isTarget)
     .slice(0, 3)
     .map((r) => {
       const row = leaderboard ? findLeaderboardRow(leaderboard.rows, r) : null
-      return { result: r, grid: row && leaderboard ? rivalGrid(grid, leaderboard.points, row) : null }
+      const id = r.cid ?? r.title
+      return { result: r, id, at: results.indexOf(r), grid: row && leaderboard ? withTypedRanks(rivalGrid(grid, leaderboard.points, row), id, typed) : null }
     })
   if (rivals.length === 0 || (!loading && !leaderboard)) return null
 
@@ -794,31 +975,54 @@ export function RivalGrids({ facts }: { facts: Facts }) {
       }
     >
       <div className="grid gap-5 lg:grid-cols-3">
-        {rivals.map(({ result: r, grid: g }) => (
+        {rivals.map(({ result: r, id, at, grid: g }) => (
           <div key={`${r.rank}-${r.title}`} className="min-w-0">
             <div className="mb-2 flex items-baseline justify-between gap-3">
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold text-foreground" title={r.title}>
-                  {r.title}
+                  <Editable path={["visibility", "results", at, "title"]} value={r.title} required>
+                    {r.title}
+                  </Editable>
                 </div>
-                <div className="text-xs text-muted-foreground">#{r.rank} at your location</div>
+                <div className="text-xs text-muted-foreground">
+                  #
+                  <Editable path={["visibility", "results", at, "rank"]} value={r.rank} kind="number" required>
+                    {r.rank}
+                  </Editable>{" "}
+                  at your location
+                </div>
               </div>
-              {g && g.metrics.visibility !== null && (
+              {g && (g.metrics.visibility !== null || edit) && (
                 <div className="shrink-0 text-right">
-                  <div className="text-[15px] font-semibold tabular-nums">{Math.round(g.metrics.visibility)}%</div>
+                  <div className="text-[15px] font-semibold tabular-nums">
+                    <Figure k={`rival.${id}.visibility`} text={g.metrics.visibility !== null ? `${Math.round(g.metrics.visibility)}%` : "—"} />
+                  </div>
                   <div className="text-[11px] text-muted-foreground">visibility</div>
                 </div>
               )}
             </div>
             {g ? (
               <>
-                <RankGridView grid={g} unit={unit} selected={null} onSelect={() => {}} size="sm" legend={false} />
+                <RankGridView
+                  grid={g}
+                  unit={unit}
+                  selected={null}
+                  onSelect={() => {}}
+                  size="sm"
+                  legend={false}
+                  whose={r.title}
+                  // Typed over the scan's rank (withTypedRanks); "–" is not in the top 20.
+                  onRankChange={edit ? (p, rank) => edit(["edits", "text", `rival.${id}.${p.row}.${p.col}`], rank == null ? "–" : String(rank)) : undefined}
+                />
                 <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
                   <span>
                     Top 3 at <b className="font-medium text-foreground">{g.metrics.top3Points}</b> of {g.metrics.scoredPoints}
                   </span>
                   <span>
-                    Avg. rank <b className="font-medium text-foreground">{g.metrics.arp !== null ? g.metrics.arp.toFixed(1) : "—"}</b>
+                    Avg. rank{" "}
+                    <b className="font-medium text-foreground">
+                      <Figure k={`rival.${id}.arp`} text={g.metrics.arp !== null ? g.metrics.arp.toFixed(1) : "—"} />
+                    </b>
                   </span>
                 </div>
               </>
@@ -837,6 +1041,24 @@ export function RivalGrids({ facts }: { facts: Facts }) {
       </div>
     </Panel>
   )
+}
+
+/**
+ * A competitor's grid with the ranks the team typed at its points (edits.text
+ * "rival.<id>.<row>.<col>"; anything but a number is "not in the results"),
+ * its counts worked out again.
+ */
+function withTypedRanks(g: Grid, id: string, typed: Record<string, string> | null | undefined): Grid {
+  if (!typed) return g
+  const points = g.points.map((p) => {
+    const t = typed[`rival.${id}.${p.row}.${p.col}`]
+    if (t === undefined) return p
+    const n = parseInt(t, 10)
+    return { ...p, status: "SUCCEEDED" as const, rank: n > 0 ? n : null }
+  })
+  const scored = points.filter((p) => p.status === "SUCCEEDED")
+  const found = scored.filter((p) => p.rank !== null)
+  return { ...g, points, metrics: { ...g.metrics, foundPoints: found.length, scoredPoints: scored.length, top3Points: found.filter((p) => p.rank! <= 3).length } }
 }
 
 function PointList({ grid, selected, onSelect }: { grid: Grid; selected: string | null; onSelect: (k: string) => void }) {
@@ -865,8 +1087,11 @@ function PointList({ grid, selected, onSelect }: { grid: Grid; selected: string 
 
 // ── Profile audit ────────────────────────────────────────────────────────────
 
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const
+
 export function ProfileAudit({ facts, report }: { facts: Facts; report: Report }) {
   const b = facts.business
+  const edit = useInlineEdit()
   const count = (s: CheckStatus) => report.checks.filter((c) => c.status === s && !c.manual).length
   return (
     <div className="grid items-start gap-5 xl:grid-cols-3">
@@ -876,13 +1101,13 @@ export function ProfileAudit({ facts, report }: { facts: Facts; report: Report }
           .map((cat) => (
           <Panel
             key={cat.key}
-            title={cat.label}
+            title={<CategoryField category={cat} field="label" />}
             meta={
               <>
-                <span>
-                  {cat.passed} passed · {cat.warned + cat.failed} to fix
+                <Figure k={`category.${cat.key}.counts`} text={`${cat.passed} passed · ${cat.warned + cat.failed} to fix`} />
+                <span className={`text-[15px] font-semibold tabular-nums ${cat.score !== null ? scoreText(cat.score) : ""}`}>
+                  <CategoryField category={cat} field="score" />
                 </span>
-                <span className={`text-[15px] font-semibold tabular-nums ${cat.score !== null ? scoreText(cat.score) : ""}`}>{cat.score ?? "—"}</span>
               </>
             }
             flush
@@ -904,9 +1129,13 @@ export function ProfileAudit({ facts, report }: { facts: Facts; report: Report }
           hint="Each check counts by its weight: passed in full, needs attention as half, failed as nothing. Categories weigh Local citations 30, Profile 14, Reviews 14, Local visibility 11, Keywords 11, Website 9, Engagement 6, Photos 5. Items marked “Check yourself” are things Google doesn't share and aren't scored. FreeSERP's checklist, not a score Google publishes."
         >
           <div className="flex items-center gap-5">
-            {report.score !== null && <ScoreRing score={report.score} size={76} stroke={7} />}
+            {report.score !== null && (
+              <Editable path={["edits", "score"]} value={report.score} kind="number" className="inline-block rounded-full">
+                <ScoreRing score={report.score} size={76} stroke={7} />
+              </Editable>
+            )}
             <div className="flex-1">
-              <KeyValues rows={(["pass", "warn", "fail", "unknown"] as const).map((s) => [<span key={s} className={STATUS_STYLE[s].tone}>{STATUS_LABEL[s]}</span>, count(s)])} />
+              <KeyValues rows={(["pass", "warn", "fail", "unknown"] as const).map((s) => [<span key={s} className={STATUS_STYLE[s].tone}>{STATUS_LABEL[s]}</span>, <Figure key={s} k={`profile.count.${s}`} text={count(s)} />])} />
             </div>
           </div>
         </Panel>
@@ -915,31 +1144,57 @@ export function ProfileAudit({ facts, report }: { facts: Facts; report: Report }
 
         <Panel title="Opening hours">
           {b.hours ? (
-            <KeyValues rows={b.hours.map((d) => [DAY_LABEL[d.day], d.open.length ? d.open.join(", ") : <span className="text-red-500">Closed</span>])} />
+            <>
+              <KeyValues
+                rows={b.hours.map((d, i) => [
+                  DAY_LABEL[d.day],
+                  <Editable key={d.day} path={["business", "hours", i, "open"]} value={d.open} kind="lines">
+                    {d.open.length ? d.open.join(", ") : <span className="text-red-500">Closed</span>}
+                  </Editable>,
+                ])}
+              />
+              {edit && <p className="mt-2 text-[11px] text-muted-foreground">One time range per line, e.g. 09:00–17:00. Empty means closed.</p>}
+              <EditButton path={["business", "hours"]} next={() => null} label="Remove opening hours" className="mt-2" />
+            </>
           ) : (
-            <p className="text-[13px] text-muted-foreground">No opening hours on the profile.</p>
+            <>
+              <p className="text-[13px] text-muted-foreground">No opening hours on the profile.</p>
+              <EditButton path={["business", "hours"]} next={() => WEEKDAYS.map((day) => ({ day, open: ["09:00–17:00"] }))} label="Add opening hours" className="mt-2" />
+            </>
           )}
         </Panel>
 
         <Panel title="Categories & attributes">
           <div className="space-y-3.5 text-[13px]">
             <div className="flex flex-wrap gap-1.5">
-              {b.category ? <Tag primary>{b.category}</Tag> : <span className="text-muted-foreground">No category set</span>}
-              {b.additionalCategories.map((c) => (
-                <Tag key={c}>{c}</Tag>
-              ))}
+              <Editable path={["business", "category"]} value={b.category} placeholder="Primary category">
+                {b.category ? <Tag primary>{b.category}</Tag> : <span className="text-muted-foreground">No category set</span>}
+              </Editable>
+              <Editable path={["business", "additionalCategories"]} value={b.additionalCategories} kind="lines" placeholder="Additional categories" className="inline-flex flex-wrap gap-1.5">
+                {b.additionalCategories.map((c) => (
+                  <Tag key={c}>{c}</Tag>
+                ))}
+              </Editable>
             </div>
-            {b.attributes.map((g) => (
-              <div key={g.group}>
-                <div className="mb-1.5 text-xs text-muted-foreground">{g.group}</div>
-                <div className="flex flex-wrap gap-1.5">
+            {b.attributes.map((g, gi) => (
+              <div key={`${gi}-${g.group}`}>
+                <div className="mb-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+                  <Editable path={["business", "attributes", gi, "group"]} value={g.group} required>
+                    {g.group}
+                  </Editable>
+                  <EditButton remove path={["business", "attributes"]} next={() => without(b.attributes, gi)} label="Remove this group" />
+                </div>
+                <Editable path={["business", "attributes", gi, "items"]} value={g.items} kind="lines" placeholder="Attributes" className="inline-flex flex-wrap gap-1.5">
                   {g.items.map((i) => (
                     <Tag key={i}>{i}</Tag>
                   ))}
-                </div>
+                </Editable>
               </div>
             ))}
-            {b.description && <p className="leading-relaxed text-muted-foreground">{b.description}</p>}
+            <EditButton path={["business", "attributes"]} next={() => [...b.attributes, { group: "New group", items: [] }]} label="Add an attribute group" />
+            <Editable path={["business", "description"]} value={b.description} kind="long" block placeholder="Add a description">
+              {b.description && <p className="leading-relaxed text-muted-foreground">{b.description}</p>}
+            </Editable>
           </div>
         </Panel>
       </div>
@@ -986,39 +1241,52 @@ export function Reviews({ facts, report }: { facts: Facts; report: Report }) {
   const dist = b.ratingDistribution
   const total = dist ? Object.values(dist).reduce((n, v) => n + v, 0) : 0
   const reviews = facts.reviews?.items ?? []
+  const edit = useInlineEdit()
+  const blankReview = { author: "A Google user", rating: 5, text: null, publishedAt: today(), timeAgo: null, ownerAnswer: null, ownerAnsweredAt: null, localGuide: false, photos: 0 }
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Rating"
           hint="The average star rating Google shows."
-          value={b.rating?.toFixed(1) ?? "—"}
+          value={
+            <Editable path={["business", "rating"]} value={b.rating} kind="number">
+              {b.rating?.toFixed(1) ?? "—"}
+            </Editable>
+          }
           tone="text-foreground"
-          caption={`${b.reviewCount?.toLocaleString() ?? 0} reviews`}
+          caption={
+            <>
+              <Editable path={["business", "reviewCount"]} value={b.reviewCount} kind="number">
+                {b.reviewCount?.toLocaleString() ?? 0}
+              </Editable>{" "}
+              reviews
+            </>
+          }
           fill={b.rating !== null ? (b.rating / 5) * 100 : null}
           fillClass="bg-amber-400"
         />
         <StatCard
           label="Owner replies"
           hint={`Of the ${s.sampled} newest reviews, how many have a reply from the owner.`}
-          value={s.responseRate !== null ? `${Math.round(s.responseRate * 100)}%` : "—"}
+          value={<Figure k="reviews.replies" text={s.responseRate !== null ? `${Math.round(s.responseRate * 100)}%` : "—"} />}
           tone="text-foreground"
-          caption={`${s.replied} of ${s.sampled} newest`}
+          caption={<Figure k="reviews.repliesCaption" text={`${s.replied} of ${s.sampled} newest`} />}
           fill={s.responseRate !== null ? s.responseRate * 100 : null}
         />
         <StatCard
           label="Newest review"
           hint="How long ago the most recent review was left."
-          value={s.daysSinceNewest !== null ? (s.daysSinceNewest === 0 ? "Today" : `${s.daysSinceNewest}d`) : "—"}
+          value={<Figure k="reviews.newest" text={s.daysSinceNewest !== null ? (s.daysSinceNewest === 0 ? "Today" : `${s.daysSinceNewest}d`) : "—"} />}
           tone="text-foreground"
-          caption={s.newestAt ? fmtDay(s.newestAt) : "—"}
+          caption={<Figure k="reviews.newestCaption" text={s.newestAt ? fmtDay(s.newestAt) : "—"} />}
         />
         <StatCard
           label="Low ratings"
           hint={`Reviews of 3★ or lower among the ${s.sampled} newest, and how many have no reply.`}
-          value={s.negative}
+          value={<Figure k="reviews.low" text={s.negative} />}
           tone={s.negativeUnanswered > 0 ? "text-red-500" : "text-foreground"}
-          caption={`${s.negativeUnanswered} without a reply`}
+          caption={<Figure k="reviews.lowCaption" text={`${s.negativeUnanswered} without a reply`} />}
         />
       </div>
 
@@ -1026,42 +1294,67 @@ export function Reviews({ facts, report }: { facts: Facts; report: Report }) {
 
       <div className="grid items-start gap-5 xl:grid-cols-3">
         <Panel title="Rating breakdown" hint="How the stars are spread, as Google shows it.">
-          {dist && total > 0 ? (
+          {dist && (total > 0 || edit) ? (
             <div className="space-y-2.5">
               {(["5", "4", "3", "2", "1"] as const).map((k) => (
                 <div key={k} className="flex items-center gap-3 text-[13px]">
                   <span className="w-6 text-muted-foreground">{k}★</span>
                   <span className="flex-1">
-                    <Bar value={(dist[k] / total) * 100} fill="bg-amber-400" />
+                    <Bar value={total ? (dist[k] / total) * 100 : 0} fill="bg-amber-400" />
                   </span>
-                  <span className="w-10 text-right tabular-nums text-muted-foreground">{dist[k]}</span>
+                  <span className="w-10 text-right tabular-nums text-muted-foreground">
+                    <Editable path={["business", "ratingDistribution", k]} value={dist[k]} kind="number" required>
+                      {dist[k]}
+                    </Editable>
+                  </span>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[13px] text-muted-foreground">Google didn&apos;t return the rating breakdown for this profile.</p>
+            <p className="text-[13px] text-muted-foreground">
+              Google didn&apos;t return the rating breakdown for this profile.{" "}
+              <EditButton path={["business", "ratingDistribution"]} next={() => ({ 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 })} label="Add a breakdown" />
+            </p>
           )}
-          {b.placeTopics.length > 0 && (
+          {(b.placeTopics.length > 0 || edit) && (
             <div className="mt-5 border-t border-border pt-4">
               <div className="mb-2 text-xs text-muted-foreground">What reviewers mention</div>
               <div className="flex flex-wrap gap-1.5">
-                {b.placeTopics.slice(0, 12).map((t) => (
-                  <Tag key={t.topic}>
-                    {t.topic} <span className="text-muted-foreground">{t.count}</span>
+                {(edit ? b.placeTopics : b.placeTopics.slice(0, 12)).map((t, i) => (
+                  <Tag key={`${i}-${t.topic}`}>
+                    <Editable path={["business", "placeTopics", i, "topic"]} value={t.topic} required>
+                      {t.topic}
+                    </Editable>{" "}
+                    <span className="text-muted-foreground">
+                      <Editable path={["business", "placeTopics", i, "count"]} value={t.count} kind="number" required>
+                        {t.count}
+                      </Editable>
+                    </span>
+                    <EditButton remove path={["business", "placeTopics"]} next={() => without(b.placeTopics, i)} />
                   </Tag>
                 ))}
+                <EditButton path={["business", "placeTopics"]} next={() => [...b.placeTopics, { topic: "new topic", count: 1 }]} label="Add a topic" />
               </div>
             </div>
           )}
         </Panel>
 
         <Panel title="Newest reviews" hint="Low ratings without a reply are marked." flush className="xl:col-span-2">
+          {edit && (
+            <div className="border-b border-border px-4 py-2.5">
+              <EditButton
+                path={facts.reviews ? ["reviews", "items"] : ["reviews"]}
+                next={() => (facts.reviews ? [blankReview, ...reviews] : { requested: 0, items: [blankReview] })}
+                label="Add a review"
+              />
+            </div>
+          )}
           {reviews.length === 0 ? (
             <p className="p-4 text-[13px] text-muted-foreground">No reviews were returned for this profile.</p>
           ) : (
             <div className="divide-y divide-border">
               {reviews.map((r, i) => (
-                <ReviewRow key={i} review={r} />
+                <ReviewRow key={i} review={r} at={["reviews", "items", i]} remove={<EditButton remove path={["reviews", "items"]} next={() => without(reviews, i)} label="Remove this review" />} />
               ))}
             </div>
           )}
@@ -1071,24 +1364,42 @@ export function Reviews({ facts, report }: { facts: Facts; report: Report }) {
   )
 }
 
-function ReviewRow({ review: r }: { review: Review }) {
+/** One review. `at` is where it sits in the facts, for editing; `remove` is its remove button. */
+function ReviewRow({ review: r, at, remove }: { review: Review; at: Path; remove?: ReactNode }) {
   const needsReply = r.rating !== null && r.rating <= 3 && !r.ownerAnswer
+  const edit = useInlineEdit()
   return (
     <div className="px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
-        <b className="font-medium">{r.author ?? "A Google user"}</b>
-        {r.rating !== null && <Stars value={r.rating} />}
-        <span className="text-xs text-muted-foreground">{r.timeAgo ?? (r.publishedAt ? fmtDay(r.publishedAt) : "")}</span>
+        <b className="font-medium">
+          <Editable path={[...at, "author"]} value={r.author} placeholder="A Google user">
+            {r.author ?? "A Google user"}
+          </Editable>
+        </b>
+        <Editable path={[...at, "rating"]} value={r.rating} kind={{ options: ["1", "2", "3", "4", "5"] }} merge={(v) => Number(v)} placeholder="Stars">
+          {r.rating !== null && <Stars value={r.rating} />}
+        </Editable>
+        <span className="text-xs text-muted-foreground">
+          {/* A new date drops Google's "2 weeks ago", which would no longer match it. */}
+          <Editable path={at} value={r.publishedAt} kind="date" merge={(d) => ({ ...r, publishedAt: d, timeAgo: null })} placeholder="Date">
+            {r.timeAgo ?? (r.publishedAt ? fmtDay(r.publishedAt) : "")}
+          </Editable>
+        </span>
         <span className={`ml-auto text-xs ${r.ownerAnswer ? "text-green-600 dark:text-green-400" : needsReply ? "font-medium text-red-500" : "text-muted-foreground"}`}>
           {r.ownerAnswer ? "Replied" : needsReply ? "Needs a reply" : "No reply"}
         </span>
+        {remove}
       </div>
-      {r.text && <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{r.text}</p>}
-      {r.ownerAnswer && (
-        <p className="mt-1.5 border-l-2 border-border pl-3 text-[13px] leading-relaxed text-muted-foreground">
+      <Editable path={[...at, "text"]} value={r.text} kind="long" block placeholder="Add the review's text" className="mt-1">
+        {r.text && <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{r.text}</p>}
+      </Editable>
+      {(r.ownerAnswer || edit) && (
+        <div className="mt-1.5 border-l-2 border-border pl-3 text-[13px] leading-relaxed text-muted-foreground">
           <b className="font-medium text-foreground">Owner: </b>
-          {r.ownerAnswer}
-        </p>
+          <Editable path={[...at, "ownerAnswer"]} value={r.ownerAnswer} kind="long" placeholder="Add the owner's reply">
+            {r.ownerAnswer}
+          </Editable>
+        </div>
       )}
     </div>
   )
@@ -1103,9 +1414,25 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
   if (rivals.length === 0) return null
   const all = [you, ...rivals]
   const keyword = facts.visibility?.keyword
-  const rows: { label: string; hint?: string; values: (c: Contender) => ReactNode; best?: number | null; num?: (c: Contender) => number | null }[] = [
+  // Where each column's figures come from: the business's profile, or a competitor's row in the Maps results.
+  const results = facts.visibility?.results ?? []
+  const sources = mapsResults(facts).filter((r) => !r.isTarget).slice(0, 3)
+  const pathOf = (c: Contender, ci: number, field: keyof CompetitorRow, own: Path): Path | null =>
+    c.you ? own : results.indexOf(sources[ci - 1]!) >= 0 ? ["visibility", "results", results.indexOf(sources[ci - 1]!), field] : null
+  /** A column's key for the figures typed in it. */
+  const idOf = (c: Contender) => (c.you ? "you" : (sources[rivals.indexOf(c)]?.cid ?? c.name))
+  const rows: {
+    label: string
+    hint?: string
+    values: (c: Contender) => ReactNode
+    best?: number | null
+    num?: (c: Contender) => number | null
+    /** Editable: the competitor's field, the business's own path, the value, and its kind. */
+    edit?: { field: keyof CompetitorRow; own: Path | null; value: (c: Contender) => unknown; kind: "text" | "number" }
+  }[] = [
     {
       label: "Rank here",
+      edit: { field: "rank", own: facts.visibility ? ["visibility", "rank"] : null, value: (c) => c.rank, kind: "number" },
       hint: keyword ? `Position on Google Maps for “${keyword}”, searched from your business’s location.` : undefined,
       num: (c) => c.rank,
       best: bestOf(all.map((c) => c.rank), true),
@@ -1118,12 +1445,20 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
             hint: `In how many of the ${scored} grid points around you they show in the top 3.`,
             num: (c: Contender) => c.top3,
             best: bestOf(all.map((c) => c.top3)),
-            values: (c: Contender) => (c.top3 !== null ? `${c.top3} of ${scored}` : "—"),
+            values: (c: Contender) =>
+              c.you ? (
+                <>
+                  <Metric field="top3Points" value={c.top3} /> of {scored}
+                </>
+              ) : (
+                <Figure k={`h2h.top3.${idOf(c)}`} text={c.top3 !== null ? `${c.top3} of ${scored}` : "—"} />
+              ),
           },
         ]
       : []),
     {
       label: "Rating",
+      edit: { field: "rating", own: ["business", "rating"], value: (c) => c.rating, kind: "number" },
       num: (c) => c.rating,
       best: bestOf(all.map((c) => c.rating)),
       values: (c) =>
@@ -1138,13 +1473,19 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
     },
     {
       label: "Reviews",
+      edit: { field: "reviewCount", own: ["business", "reviewCount"], value: (c) => c.reviews, kind: "number" },
       num: (c) => c.reviews,
       best: bestOf(all.map((c) => c.reviews)),
       values: (c) => c.reviews?.toLocaleString() ?? "—",
     },
-    { label: "Category", values: (c) => <span className="text-muted-foreground">{c.category ?? "—"}</span> },
+    {
+      label: "Category",
+      edit: { field: "category", own: ["business", "category"], value: (c) => c.category, kind: "text" },
+      values: (c) => <span className="text-muted-foreground">{c.category ?? "—"}</span>,
+    },
     {
       label: "Website",
+      edit: { field: "website", own: ["business", "website"], value: (c) => c.website, kind: "text" },
       values: (c) =>
         c.website ? (
           <ExtLink href={c.website} className="text-brand">
@@ -1179,7 +1520,7 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
           <thead>
             <tr>
               <th className="border-b border-border px-4 py-3" />
-              {all.map((c) => (
+              {all.map((c, ci) => (
                 <th key={c.name} className={`border-b border-border px-3 py-3 text-left align-bottom font-normal ${c.you ? "bg-brand/5" : ""}`}>
                   <div className="flex min-w-0 items-center gap-2">
                     {c.photo ? (
@@ -1192,9 +1533,19 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
                     )}
                     <div className="min-w-0">
                       <div className="truncate font-medium" title={c.name}>
-                        {c.name}
+                        <Editable path={pathOf(c, ci, "title", ["business", "name"]) ?? []} value={c.name} required>
+                          {c.name}
+                        </Editable>
                       </div>
-                      <div className="text-xs text-muted-foreground">{c.you ? <span className="font-medium text-brand">You</span> : c.rank !== null ? `#${c.rank} here` : "Competitor"}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {c.you ? (
+                          <span className="font-medium text-brand">You</span>
+                        ) : (
+                          <Editable path={pathOf(c, ci, "rank", []) ?? []} value={c.rank} kind="number" required>
+                            {c.rank !== null ? `#${c.rank} here` : "Competitor"}
+                          </Editable>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </th>
@@ -1210,11 +1561,18 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
                     {row.hint && <InfoHint>{row.hint}</InfoHint>}
                   </span>
                 </th>
-                {all.map((c) => {
+                {all.map((c, ci) => {
                   const lead = row.num && row.best != null && row.num(c) === row.best
+                  const path = row.edit && (c.you ? row.edit.own : pathOf(c, ci, row.edit.field, []))
                   return (
                     <td key={c.name} className={`truncate px-3 py-2.5 tabular-nums ${c.you ? "bg-brand/5" : ""} ${lead ? "font-semibold text-green-700 dark:text-green-400" : ""}`}>
-                      {row.values(c)}
+                      {row.edit && path ? (
+                        <Editable path={path} value={row.edit.value(c)} kind={row.edit.kind} required={row.edit.field === "rank" && !c.you}>
+                          {row.values(c)}
+                        </Editable>
+                      ) : (
+                        row.values(c)
+                      )}
                     </td>
                   )
                 })}
@@ -1224,10 +1582,12 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
         </table>
       </div>
       <ul className="space-y-1.5 border-t border-border px-4 py-3 text-[13px]">
-        {gaps(you, rivals, scored).map((g) => (
+        {gaps(you, rivals, scored).map((g, i) => (
           <li key={g} className="flex gap-2 text-muted-foreground">
             <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-muted-foreground" aria-hidden />
-            <span>{g}</span>
+            <span>
+              <Figure k={`h2h.gap.${i}`} text={g} long />
+            </span>
           </li>
         ))}
       </ul>
@@ -1238,7 +1598,20 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
 const TH = "whitespace-nowrap border-b border-border px-2 py-2.5 text-left text-xs font-medium text-muted-foreground first:pl-4 last:pr-4"
 const TD = "px-2 py-2.5 align-middle first:pl-4 last:pr-4"
 
-function CompetitorTable({ rows, business }: { rows: CompetitorRow[]; business: Business }) {
+/** `results`, the full Maps results list the rows come from, makes them editable. */
+function CompetitorTable({ rows, business, results }: { rows: CompetitorRow[]; business: Business; results?: CompetitorRow[] }) {
+  const edit = useInlineEdit()
+  const pathOf = results && ((r: CompetitorRow): Path => ["visibility", "results", results.indexOf(r)])
+  const at = (r: CompetitorRow, field: keyof CompetitorRow): Path => [...(pathOf?.(r) ?? []), field]
+  // A plain function, not a component: one defined in render would remount (and lose an open edit) on every render.
+  const e = (r: CompetitorRow, field: keyof CompetitorRow, children: ReactNode, kind: "text" | "number" = "text", required = false) =>
+    pathOf ? (
+      <Editable path={at(r, field)} value={r[field]} kind={kind} required={required}>
+        {children}
+      </Editable>
+    ) : (
+      children
+    )
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] border-collapse text-[13px]">
@@ -1260,27 +1633,50 @@ function CompetitorTable({ rows, business }: { rows: CompetitorRow[]; business: 
               <tr key={`${r.rank}-${r.title}`} className={r.isTarget ? "bg-brand/5" : "hover:bg-muted/60"}>
                 <td className={TD}>
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold" style={{ background: c.bg, color: c.fg }}>
-                    {r.rank}
+                    {e(r, "rank", r.rank, "number", true)}
                   </span>
                 </td>
                 <td className={`${TD} max-w-[320px]`}>
                   <div className="truncate font-medium">
-                    {r.title}
-                    {r.isTarget && <span className="ml-1.5 rounded bg-brand px-1.5 align-[1px] text-[10px] font-semibold text-white">You</span>}
+                    {e(r, "title", r.title, "text", true)}
+                    {(r.isTarget || (edit && pathOf)) && (
+                      <span className="ml-1.5 rounded bg-brand px-1.5 align-[1px] text-[10px] font-semibold text-white">
+                        {pathOf ? (
+                          <Editable path={at(r, "isTarget")} value={r.isTarget} kind="bool">
+                            {r.isTarget ? "You" : "Not you"}
+                          </Editable>
+                        ) : (
+                          "You"
+                        )}
+                      </span>
+                    )}
                   </div>
-                  {r.address && <div className="truncate text-xs text-muted-foreground">{r.address}</div>}
-                </td>
-                <td className={`${TD} text-right tabular-nums`}>{r.rating !== null ? r.rating.toFixed(1) : "—"}</td>
-                <td className={`${TD} text-right tabular-nums ${more ? "text-red-500" : ""}`}>{r.reviewCount?.toLocaleString() ?? "—"}</td>
-                <td className={`${TD} text-muted-foreground`}>{r.category ?? "—"}</td>
-                <td className={TD}>
-                  {r.website ? (
-                    <ExtLink href={r.website} className="text-brand">
-                      {hostOf(r.website)}
-                    </ExtLink>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
+                  {(r.address || (edit && pathOf)) && (
+                    <div className="truncate text-xs text-muted-foreground">
+                      {e(r, "address", r.address)}
+                    </div>
                   )}
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  {e(r, "rating", r.rating !== null ? r.rating.toFixed(1) : "—", "number")}
+                </td>
+                <td className={`${TD} text-right tabular-nums ${more ? "text-red-500" : ""}`}>
+                  {e(r, "reviewCount", r.reviewCount?.toLocaleString() ?? "—", "number")}
+                </td>
+                <td className={`${TD} text-muted-foreground`}>
+                  {e(r, "category", r.category ?? "—")}
+                </td>
+                <td className={TD}>
+                  <span className="inline-flex items-center gap-2">
+                    {e(r, "website", r.website ? (
+                        <ExtLink href={r.website} className="text-brand">
+                          {hostOf(r.website)}
+                        </ExtLink>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      ))}
+                    {results && <EditButton remove path={["visibility", "results"]} next={() => without(results, results.indexOf(r))} label="Remove this result" />}
+                  </span>
                 </td>
               </tr>
             )
@@ -1295,9 +1691,26 @@ function CompetitorTable({ rows, business }: { rows: CompetitorRow[]; business: 
 export function MapsResults({ facts }: { facts: Facts }) {
   const vis = facts.visibility
   const rows = mapsResults(facts)
+  const results = vis?.results ?? []
   return (
     <Panel title="Google Maps results" hint={vis ? `The top ${rows.length} results for “${vis.keyword}” at the business’s location. Ads are left out.` : undefined} flush>
-      {rows.length ? <CompetitorTable rows={rows} business={facts.business} /> : <p className="p-4 text-[13px] text-muted-foreground">No results to show.</p>}
+      {rows.length ? (
+        <CompetitorTable rows={rows} business={facts.business} results={vis?.results} />
+      ) : (
+        <p className="p-4 text-[13px] text-muted-foreground">No results to show.</p>
+      )}
+      {vis && (
+        <div className="px-4 py-2.5 empty:hidden">
+          <EditButton
+            path={["visibility", "results"]}
+            next={() => [
+              ...results,
+              { rank: results.reduce((n, r) => Math.max(n, r.rank), 0) + 1, title: "New business", cid: null, placeId: null, rating: null, reviewCount: null, category: null, domain: null, website: null, address: null, imageUrl: null, isTarget: false },
+            ]}
+            label="Add a result"
+          />
+        </div>
+      )}
     </Panel>
   )
 }
@@ -1325,32 +1738,43 @@ export function Rankings({
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label={vis ? `Rank for “${vis.keyword}”` : "Local rank"}
+          {...rankStat(vis)}
           hint="Searched on Google Maps from the business's own location."
-          value={vis ? rankLabel(vis) : "—"}
           tone="text-foreground"
           caption="At the business"
         />
         <StatCard
           label="Reviews"
           hint="This profile's reviews against the median of the businesses ranking around it."
-          value={b.reviewCount?.toLocaleString() ?? "—"}
+          value={
+            <Editable path={["business", "reviewCount"]} value={b.reviewCount} kind="number">
+              {b.reviewCount?.toLocaleString() ?? "—"}
+            </Editable>
+          }
           tone={fewerReviews ? "text-red-500" : "text-foreground"}
-          caption={`Median nearby: ${c.medianReviews?.toLocaleString() ?? "—"}`}
+          caption={<Figure k="rankings.medianReviews" text={`Median nearby: ${c.medianReviews?.toLocaleString() ?? "—"}`} />}
         />
         <StatCard
           label="Rating"
           hint="This profile's rating against the average of the businesses ranking around it."
-          value={b.rating?.toFixed(1) ?? "—"}
+          value={
+            <Editable path={["business", "rating"]} value={b.rating} kind="number">
+              {b.rating?.toFixed(1) ?? "—"}
+            </Editable>
+          }
           tone="text-foreground"
-          caption={`Average nearby: ${c.avgRating?.toFixed(1) ?? "—"}`}
+          caption={<Figure k="rankings.avgRating" text={`Average nearby: ${c.avgRating?.toFixed(1) ?? "—"}`} />}
         />
         <StatCard
           label="Top category nearby"
           hint="The category most of the businesses ranking around it use."
-          value={<span className="text-[22px]">{c.topCategory?.name ?? "—"}</span>}
+          value={
+            <span className="text-[22px]">
+              <Figure k="rankings.topCategory" text={c.topCategory?.name ?? "—"} />
+            </span>
+          }
           tone="text-foreground"
-          caption={c.topCategory ? `${c.topCategory.count} of ${c.rows.length} competitors` : "Not enough data"}
+          caption={<Figure k="rankings.topCategoryCaption" text={c.topCategory ? `${c.topCategory.count} of ${c.rows.length} competitors` : "Not enough data"} />}
         />
       </div>
 
@@ -1390,12 +1814,21 @@ export function Rankings({
         {b.peopleAlsoSearch.length > 0 && (
           <Panel title="People also search for" hint="Google's own list of related businesses." flush>
             <div className="divide-y divide-border">
-              {b.peopleAlsoSearch.slice(0, 6).map((p) => (
-                <div key={`${p.cid}-${p.title}`} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px]">
-                  <span className="truncate">{p.title}</span>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {p.rating !== null ? `${p.rating.toFixed(1)}★` : ""}
-                    {p.reviewCount !== null ? ` · ${p.reviewCount.toLocaleString()}` : ""}
+              {b.peopleAlsoSearch.slice(0, 6).map((p, i) => (
+                <div key={`${i}-${p.cid}-${p.title}`} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px]">
+                  <span className="truncate">
+                    <Editable path={["business", "peopleAlsoSearch", i, "title"]} value={p.title} required>
+                      {p.title}
+                    </Editable>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 tabular-nums text-muted-foreground">
+                    <Editable path={["business", "peopleAlsoSearch", i, "rating"]} value={p.rating} kind="number" placeholder="Rating">
+                      {p.rating !== null ? `${p.rating.toFixed(1)}★` : ""}
+                    </Editable>
+                    <Editable path={["business", "peopleAlsoSearch", i, "reviewCount"]} value={p.reviewCount} kind="number" placeholder="Reviews">
+                      {p.reviewCount !== null ? ` · ${p.reviewCount.toLocaleString()}` : ""}
+                    </Editable>
+                    <EditButton remove path={["business", "peopleAlsoSearch"]} next={() => without(b.peopleAlsoSearch, i)} />
                   </span>
                 </div>
               ))}
@@ -1446,28 +1879,46 @@ function KeywordForm({ current, onSubmit, busy }: { current: string; onSubmit: (
 
 // ── Action plan ──────────────────────────────────────────────────────────────
 
+/** Editable props for a part of the 30-day plan: the whole plan is saved, with that part changed. */
+const planAt = (plan: PlanPhase[]) => (path: Path) => ({ path: ["edits", "plan"], merge: (v: unknown) => setIn(plan, path, v) })
+
+/**
+ * The 30-day plan. Edited, the whole plan is saved as the team's (edits.plan),
+ * starting from the one shown, and stops following the checks.
+ */
 export function Plan({ plan }: { plan: PlanPhase[] }) {
+  const at = planAt(plan)
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       {plan.map((p, i) => (
         <Panel
-          key={p.window}
+          key={i}
           title={
             <span className="inline-flex items-center">
               <span className="mr-2 inline-grid h-5 w-5 place-items-center rounded-full bg-brand text-[11px] font-semibold text-white">{i + 1}</span>
-              {p.title}
+              <Editable {...at([i, "title"])} value={p.title} required>
+                {p.title}
+              </Editable>
             </span>
           }
-          meta={p.window}
+          meta={
+            <Editable {...at([i, "window"])} value={p.window} required>
+              {p.window}
+            </Editable>
+          }
         >
           <ul className="space-y-2">
-            {p.items.map((item) => (
-              <li key={item} className="flex gap-2.5 text-[13px] leading-relaxed text-muted-foreground">
+            {p.items.map((item, j) => (
+              <li key={`${j}-${item}`} className="flex gap-2.5 text-[13px] leading-relaxed text-muted-foreground">
                 <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-muted-foreground" aria-hidden />
-                {item}
+                <Editable {...at([i, "items", j])} value={item} kind="long" required>
+                  {item}
+                </Editable>
+                <EditButton remove path={["edits", "plan"]} next={() => setIn(plan, [i, "items"], without(p.items, j))} label="Remove this step" />
               </li>
             ))}
           </ul>
+          <EditButton path={["edits", "plan"]} next={() => setIn(plan, [i, "items"], [...p.items, "A new step."])} label="Add a step" className="mt-3" />
         </Panel>
       ))}
     </div>
@@ -1601,14 +2052,20 @@ export function ActionPlan({
           <div className="grid gap-6 lg:grid-cols-2 print:grid-cols-2">
             <div className="min-w-0 space-y-3 text-[13px] leading-relaxed">
               <p>
-                {report.score !== null && (
-                  <>
-                    This profile scores <b className={scoreText(report.score)}>{report.score}/100</b>.{" "}
-                  </>
-                )}
-                We found <b>{report.findings.length}</b> {report.findings.length === 1 ? "issue" : "issues"}:{" "}
-                <span className="text-red-500">{by("high")} high</span>, {by("medium")} medium and {by("low")} low priority. Fix the high-priority ones first: they
-                hold the profile back the most.
+                <Figure
+                  k="plan.summary"
+                  long
+                  text={`${report.score !== null ? `This profile scores ${report.score}/100. ` : ""}We found ${report.findings.length} ${report.findings.length === 1 ? "issue" : "issues"}: ${by("high")} high, ${by("medium")} medium and ${by("low")} low priority. Fix the high-priority ones first: they hold the profile back the most.`}
+                >
+                  {report.score !== null && (
+                    <>
+                      This profile scores <b className={scoreText(report.score)}>{report.score}/100</b>.{" "}
+                    </>
+                  )}
+                  We found <b>{report.findings.length}</b> {report.findings.length === 1 ? "issue" : "issues"}:{" "}
+                  <span className="text-red-500">{by("high")} high</span>, {by("medium")} medium and {by("low")} low priority. Fix the high-priority ones first: they
+                  hold the profile back the most.
+                </Figure>
               </p>
               {weakest.length > 0 && (
                 <div>
@@ -1616,11 +2073,16 @@ export function ActionPlan({
                   <ul className="space-y-1.5">
                     {weakest.map((c) => (
                       <li key={c.key} className="flex items-center gap-3">
-                        <span className="w-44 shrink-0 truncate">{c.label}</span>
+                        <span className="w-44 shrink-0 truncate">
+                          <CategoryField category={c} field="label" />
+                        </span>
                         <span className="flex-1">
                           <Bar value={c.score!} fill={scoreFill(c.score!)} />
                         </span>
-                        <span className={`w-14 shrink-0 text-right font-semibold tabular-nums ${scoreText(c.score!)}`}>{c.score}/100</span>
+                        <span className={`min-w-14 shrink-0 text-right font-semibold tabular-nums ${scoreText(c.score!)}`}>
+                          <CategoryField category={c} field="score" />
+                          /100
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -1636,10 +2098,20 @@ export function ActionPlan({
                     <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand text-[11px] font-semibold text-white">{i + 1}</span>
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-2">
-                        <b className="font-medium">{f.label}</b>
-                        <PriorityBadge priority={f.priority} />
+                        <b className="font-medium">
+                          <CheckField check={f} field="label">
+                            {f.label}
+                          </CheckField>
+                        </b>
+                        <CheckField check={f} field="priority" kind={{ options: PRIORITIES }}>
+                          <PriorityBadge priority={f.priority} />
+                        </CheckField>
                       </span>
-                      <span className="mt-0.5 block leading-relaxed text-muted-foreground">{f.fix}</span>
+                      <span className="mt-0.5 block leading-relaxed text-muted-foreground">
+                        <CheckField check={f} field="fix" kind="long">
+                          {f.fix}
+                        </CheckField>
+                      </span>
                     </span>
                   </li>
                 ))}
@@ -1657,15 +2129,15 @@ export function ActionPlan({
           {groups.map(({ cat, items }) => (
             <Panel
               key={cat.key}
-              title={<CategoryTitle category={cat.key} label={cat.label} />}
+              title={<CategoryTitle category={cat.key} label={<CategoryField category={cat} field="label" />} />}
               meta={
                 <>
-                  {!bodies?.[cat.key] && (
-                    <span>
-                      {items.length} {items.length === 1 ? "issue" : "issues"}
+                  {!bodies?.[cat.key] && <Figure k={`category.${cat.key}.issues`} text={`${items.length} ${items.length === 1 ? "issue" : "issues"}`} />}
+                  {cat.score !== null && (
+                    <span className={`text-[15px] font-semibold tabular-nums ${scoreText(cat.score)}`}>
+                      <CategoryField category={cat} field="score" />
                     </span>
                   )}
-                  {cat.score !== null && <span className={`text-[15px] font-semibold tabular-nums ${scoreText(cat.score)}`}>{cat.score}</span>}
                 </>
               }
               flush
@@ -1677,18 +2149,37 @@ export function ActionPlan({
                   <div key={f.id} id={`fix-${f.id}`} className="grid scroll-mt-24 gap-x-6 gap-y-1.5 px-4 py-3 text-[13px] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:break-inside-avoid">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <StatusIcon status={f.status} />
-                        <b className="font-medium">{f.label}</b>
-                        <PriorityBadge priority={f.priority} />
+                        <CheckField check={f} field="status" kind={{ options: STATUSES }}>
+                          <StatusIcon status={f.status} />
+                        </CheckField>
+                        <b className="font-medium">
+                          <CheckField check={f} field="label">
+                            {f.label}
+                          </CheckField>
+                        </b>
+                        <CheckField check={f} field="priority" kind={{ options: PRIORITIES }}>
+                          <PriorityBadge priority={f.priority} />
+                        </CheckField>
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground">
-                        Found: <span className="text-foreground">{f.value}</span>
+                        Found:{" "}
+                        <span className="text-foreground">
+                          <CheckField check={f} field="value">
+                            {f.value}
+                          </CheckField>
+                        </span>
                       </div>
-                      <p className="mt-1 leading-relaxed text-muted-foreground">{f.detail}</p>
+                      <p className="mt-1 leading-relaxed text-muted-foreground">
+                        <CheckField check={f} field="detail" kind="long">
+                          {f.detail}
+                        </CheckField>
+                      </p>
                     </div>
                     <div className="min-w-0 rounded-lg bg-muted/50 px-3 py-2 leading-relaxed">
                       <div className="mb-0.5 text-xs font-medium text-muted-foreground">How to fix it</div>
-                      {f.fix}
+                      <CheckField check={f} field="fix" kind="long">
+                        {f.fix}
+                      </CheckField>
                     </div>
                     {f.id === "partner_citations" && <DirectoryLinks rows={report.directories ?? []} />}
                     {f.id === "competitor_directories" && <DirectoryLinks rows={(report.directories ?? []).filter((d) => d.competitors.length > 0)} />}
@@ -1708,10 +2199,22 @@ export function ActionPlan({
             {manual.map((c) => (
               <div key={c.id} className="grid gap-x-6 gap-y-1 px-4 py-3 text-[13px] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] print:break-inside-avoid">
                 <div className="min-w-0">
-                  <b className="font-medium">{c.label}</b>
-                  <p className="mt-0.5 leading-relaxed text-muted-foreground">{c.detail}</p>
+                  <b className="font-medium">
+                    <CheckField check={c} field="label">
+                      {c.label}
+                    </CheckField>
+                  </b>
+                  <p className="mt-0.5 leading-relaxed text-muted-foreground">
+                    <CheckField check={c} field="detail" kind="long">
+                      {c.detail}
+                    </CheckField>
+                  </p>
                 </div>
-                <div className="min-w-0 leading-relaxed">{c.fix}</div>
+                <div className="min-w-0 leading-relaxed">
+                  <CheckField check={c} field="fix" kind="long">
+                    {c.fix}
+                  </CheckField>
+                </div>
               </div>
             ))}
           </div>
@@ -1745,31 +2248,44 @@ export function CitationsSection({ data, created }: { data: GbpAuditResponse; cr
   const picks = made?.length ? made : (fromRows.length ? fromRows : fromOwn).slice(0, 3)
   const listed = (facts.citations?.sites ?? []).filter((s) => s.status === "listed").length
   const nap: [string, ReactNode][] = [
-    ["Business name", b.name],
-    ["Address", b.address ?? "—"],
-    ["Phone", b.phone ?? "—"],
-    ["Website", b.website ?? "—"],
-    ["Category", [b.category, ...b.additionalCategories].filter(Boolean).join(", ") || "—"],
+    ["Business name", <Editable key="n" path={["business", "name"]} value={b.name} required>{b.name}</Editable>],
+    ["Address", <Editable key="a" path={["business", "address"]} value={b.address}>{b.address ?? "—"}</Editable>],
+    ["Phone", <Editable key="p" path={["business", "phone"]} value={b.phone}>{b.phone ?? "—"}</Editable>],
+    ["Website", <Editable key="w" path={["business", "website"]} value={b.website}>{b.website ?? "—"}</Editable>],
+    ["Category", <Figure key="c" k="citations.category" text={[b.category, ...b.additionalCategories].filter(Boolean).join(", ") || "—"} />],
   ]
   if (picks.length === 0) {
     return (
       <div className={`${citationCard} p-4 text-[13px] text-muted-foreground`}>
-        {facts.citations
-          ? `${b.name} is already listed on every directory we checked (${listed}). We'll keep these listings accurate.`
-          : "The local directories couldn't be checked for this business. Run the report again to include them."}
+        <Figure
+          k="citations.none"
+          long
+          text={
+            facts.citations
+              ? `${b.name} is already listed on every directory we checked (${listed}). We'll keep these listings accurate.`
+              : "The local directories couldn't be checked for this business. Run the report again to include them."
+          }
+        />
       </div>
     )
   }
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard compact label="Listed now" hint="Local directories where the business already has a listing." value={listed} caption={`of ${facts.citations?.sites.length ?? 25} checked`} tone="text-foreground" />
-        <StatCard compact label="Free citations" hint="The citations we've created for the business, free." value={picks.length} caption="created for you" tone="text-brand" />
+        <StatCard
+          compact
+          label="Listed now"
+          hint="Local directories where the business already has a listing."
+          value={<Figure k="citations.listed" text={listed} />}
+          caption={<Figure k="citations.checked" text={`of ${facts.citations?.sites.length ?? 25} checked`} />}
+          tone="text-foreground"
+        />
+        <StatCard compact label="Free citations" hint="The citations we've created for the business, free." value={<Figure k="citations.free" text={picks.length} />} caption="created for you" tone="text-brand" />
         <StatCard
           compact
           label="Competitors use"
           hint="How many of these the top competitors are already listed on."
-          value={fromRows.length ? picks.filter((p) => p.rivals > 0).length : "—"}
+          value={<Figure k="citations.rivalsUse" text={fromRows.length ? picks.filter((p) => p.rivals > 0).length : "—"} />}
           caption={picks.length === 3 ? "of the three" : `of the ${picks.length}`}
           tone="text-foreground"
         />
@@ -1785,14 +2301,18 @@ export function CitationsSection({ data, created }: { data: GbpAuditResponse; cr
           <div key={p.name} className={`${citationCard} flex flex-col p-4 print:break-inside-avoid`}>
             <div className="text-xs text-muted-foreground">Citation {i + 1}</div>
             <a href={p.url} target="_blank" rel="noopener noreferrer" className="text-[14px] font-semibold hover:underline">
-              {p.name}
+              <Figure k={`citations.pick.${i}`} text={p.name} />
             </a>
             {made?.length ? (
               <a href={p.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 break-all text-xs text-brand hover:underline">
                 {p.url}
               </a>
             ) : null}
-            {p.rivals > 0 && <div className="mt-0.5 text-xs text-muted-foreground">{p.rivals} of your top competitors are listed here</div>}
+            {p.rivals > 0 && (
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                <Figure k={`citations.pick.${i}.rivals`} text={`${p.rivals} of your top competitors are listed here`} />
+              </div>
+            )}
             <dl className="mt-3 space-y-1.5 text-[13px]">
               {nap.map(([k, v]) => (
                 <div key={k} className="grid grid-cols-[96px_minmax(0,1fr)] gap-2 print:block!">
@@ -1831,13 +2351,26 @@ export function PostsActivity({ report }: { report: Report }) {
       <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} aria-hidden />
       <div className="min-w-0">
         <b className="font-medium">
-          {!known
-            ? "We couldn't read the posts on your profile this time."
-            : since
-              ? `Your last Google Business Profile post was ${since}.`
-              : "There are no recent Google Business Profile posts on your profile."}
+          <Figure
+            k="posts.activity"
+            long
+            text={
+              !known
+                ? "We couldn't read the posts on your profile this time."
+                : since
+                  ? `Your last Google Business Profile post was ${since}.`
+                  : "There are no recent Google Business Profile posts on your profile."
+            }
+          />
         </b>
-        {known && pace && pace.status !== "unknown" && <div className="mt-1 text-xs text-muted-foreground">Posting frequency: {pace.value}</div>}
+        {known && pace && pace.status !== "unknown" && (
+          <div className="mt-1 text-xs text-muted-foreground">
+            Posting frequency:{" "}
+            <CheckField check={pace} field="value">
+              {pace.value}
+            </CheckField>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -1861,7 +2394,7 @@ export function ProfilePlan({ report, notes }: { report: Report; notes?: Partial
   )
 }
 
-function CategoryTitle({ category, label }: { category: CategoryKey; label: string }) {
+function CategoryTitle({ category, label }: { category: CategoryKey; label: ReactNode }) {
   const Icon = CATEGORY_ICON[category] ?? CircleDashed
   return (
     <span className="inline-flex items-center gap-2">
@@ -1884,6 +2417,7 @@ function PlanSummary({ report }: { report: Report }) {
     el.scrollIntoView({ behavior: "smooth", block: "center" })
     el.animate([{ backgroundColor: "rgba(37, 99, 235, 0.14)" }, { backgroundColor: "transparent" }], { duration: 1800, easing: "ease-out" })
   }
+  const at = planAt(report.plan)
   return (
     <Panel title="30-day plan" hint="The fixes above in the order to do them. Click one to see how to fix it.">
       <ol className="space-y-4">
@@ -1891,13 +2425,19 @@ function PlanSummary({ report }: { report: Report }) {
           const named = p.items.flatMap((t) => (byFix.has(t) ? [byFix.get(t)!] : []))
           const notes = p.items.filter((t) => !byFix.has(t))
           return (
-            <li key={p.window} className="grid gap-x-5 gap-y-2 border-b border-border pb-4 last:border-0 last:pb-0 sm:grid-cols-[210px_minmax(0,1fr)] print:break-inside-avoid">
+            <li key={i} className="grid gap-x-5 gap-y-2 border-b border-border pb-4 last:border-0 last:pb-0 sm:grid-cols-[210px_minmax(0,1fr)] print:break-inside-avoid">
               <div className="flex items-start gap-2.5">
                 <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand text-[12px] font-semibold text-white">{i + 1}</span>
                 <div>
-                  <div className="text-[13px] font-semibold">{p.title}</div>
+                  <div className="text-[13px] font-semibold">
+                    <Editable {...at([i, "title"])} value={p.title} required>
+                      {p.title}
+                    </Editable>
+                  </div>
                   <div className="text-xs text-muted-foreground">
-                    {p.window}
+                    <Editable {...at([i, "window"])} value={p.window} required>
+                      {p.window}
+                    </Editable>
                     {named.length > 0 && ` · ${named.length} ${named.length === 1 ? "fix" : "fixes"}`}
                   </div>
                 </div>
@@ -1914,14 +2454,18 @@ function PlanSummary({ report }: { report: Report }) {
                         className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:border-brand hover:text-brand"
                       >
                         <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT[f.priority]}`} aria-hidden />
-                        {f.label}
+                        <CheckField check={f} field="label">
+                          {f.label}
+                        </CheckField>
                       </button>
                     ))}
                   </div>
                 )}
                 {notes.map((n) => (
                   <p key={n} className={`text-xs leading-relaxed text-muted-foreground ${named.length ? "mt-2" : ""}`}>
-                    {n}
+                    <Editable {...at([i, "items", p.items.indexOf(n)])} value={n} kind="long" required>
+                      {n}
+                    </Editable>
                   </p>
                 ))}
               </div>
@@ -2027,10 +2571,19 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
           <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-tight">
             AI Optimization Plan <InfoHint>{hint}</InfoHint>
           </h2>
-          <p className="text-[15px] leading-relaxed text-foreground/85">{plan.summary}</p>
+          <p className="text-[15px] leading-relaxed text-foreground/85">
+            <Editable path={["aiPlan", "summary"]} value={plan.summary} kind="long" required>
+              {plan.summary}
+            </Editable>
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted-foreground">
-          <span>Written {new Date(plan.generatedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}</span>
+          <span>
+            Written{" "}
+            <Editable path={["aiPlan", "generatedAt"]} value={plan.generatedAt} kind="date" required>
+              {new Date(plan.generatedAt).toLocaleDateString("en-US", { dateStyle: "medium" })}
+            </Editable>
+          </span>
           <span className="print:hidden">
             <CopyButton label="Copy plan" text={[plan.summary, ...listed.map(taskText).filter(Boolean)].join("\n\n")} />
           </span>
@@ -2043,8 +2596,10 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          <b className="text-foreground">{open.length}</b> to do · <b className="text-foreground">{done.length}</b> done
-          {minutes > 0 && <> · about {hoursLabel(minutes)} of work in all</>}
+          <Figure k="aiPlan.counts" text={`${open.length} to do · ${done.length} done${minutes > 0 ? ` · about ${hoursLabel(minutes)} of work in all` : ""}`}>
+            <b className="text-foreground">{open.length}</b> to do · <b className="text-foreground">{done.length}</b> done
+            {minutes > 0 && <> · about {hoursLabel(minutes)} of work in all</>}
+          </Figure>
         </p>
         <div className="flex gap-0.5 rounded-[9px] bg-muted p-[3px] print:hidden" role="group" aria-label="Which tasks to show">
           <button type="button" aria-pressed={!quick} className={segment(!quick)} onClick={() => setQuick(false)}>
@@ -2069,6 +2624,8 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
                 <AiPlanRow
                   key={t.id}
                   task={t}
+                  at={plan.tasks.indexOf(t)}
+                  tasks={plan.tasks}
                   checks={checks}
                   onJump={jump}
                   open={current === t.id}
@@ -2101,13 +2658,21 @@ export function AiPlanSection({ data, actions, onOpen }: { data: GbpAuditRespons
             <ul className={`${showDone ? "flex" : "hidden"} flex-wrap gap-1.5 px-4 pb-4 pl-[46px] print:flex`}>
               {doneOnly.map((t) => (
                 <li key={t.id} title={t.found ?? undefined} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
-                  {t.title}
+                  <Editable path={["aiPlan", "tasks", plan.tasks.indexOf(t), "title"]} value={t.title} required>
+                    {t.title}
+                  </Editable>{" "}
+                  <EditButton remove path={["aiPlan", "tasks"]} next={() => without(plan.tasks, plan.tasks.indexOf(t))} label="Remove this task" />
                 </li>
               ))}
             </ul>
           </div>
         )}
       </div>
+      <EditButton
+        path={["aiPlan", "tasks"]}
+        next={() => [...plan.tasks, { id: `custom-${Date.now()}`, group: "profile", title: "A new task", what: "What to do", checks: [], status: "fail", found: null, solution: null }]}
+        label="Add a task"
+      />
     </div>
   )
 }
@@ -2144,6 +2709,8 @@ function PasteBlock({ title, note, copy, children }: { title: string; note?: str
  */
 function ReadyToPaste({ s }: { s: AiSuggestions }) {
   const k = s.keywordStrategy
+  const at = (...path: Path): Path => ["aiPlan", "suggestions", ...path]
+  const edit = useInlineEdit()
   const placed = k && (Object.keys(PLACE_LABEL) as (keyof typeof PLACE_LABEL)[])
     .map((where) => ({ where, keywords: k.placements.filter((p) => p.where === where).map((p) => p.keyword) }))
     .filter((p) => p.keywords.length > 0)
@@ -2152,8 +2719,14 @@ function ReadyToPaste({ s }: { s: AiSuggestions }) {
       <div className="divide-y divide-border">
         {s.description && (
           <PasteBlock title="Business description" note={`${s.description.text.length} / 750 characters`} copy={s.description.text}>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed">{s.description.text}</p>
-            <p className="text-xs text-muted-foreground">{s.description.why}</p>
+            <Editable path={at("description", "text")} value={s.description.text} kind="long" block required>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed">{s.description.text}</p>
+            </Editable>
+            <p className="text-xs text-muted-foreground">
+              <Editable path={at("description", "why")} value={s.description.why} kind="long" required>
+                {s.description.why}
+              </Editable>
+            </p>
           </PasteBlock>
         )}
         {k && (
@@ -2161,32 +2734,48 @@ function ReadyToPaste({ s }: { s: AiSuggestions }) {
             <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[130px_1fr]">
               <dt className="text-muted-foreground">Main keyword</dt>
               <dd>
-                <Tag primary>{k.main}</Tag>
+                <Editable path={at("keywordStrategy", "main")} value={k.main} required>
+                  <Tag primary>{k.main}</Tag>
+                </Editable>
               </dd>
-              {k.related.length > 0 && (
+              {(k.related.length > 0 || edit) && (
                 <>
                   <dt className="text-muted-foreground">Related</dt>
-                  <dd className="flex flex-wrap gap-1.5">
-                    {k.related.map((r) => (
-                      <Tag key={r}>{r}</Tag>
-                    ))}
+                  <dd>
+                    <Editable path={at("keywordStrategy", "related")} value={k.related} kind="lines" className="inline-flex flex-wrap gap-1.5">
+                      {k.related.map((r) => (
+                        <Tag key={r}>{r}</Tag>
+                      ))}
+                    </Editable>
                   </dd>
                 </>
               )}
-              {k.areas.length > 0 && (
+              {(k.areas.length > 0 || edit) && (
                 <>
                   <dt className="text-muted-foreground">Areas to target</dt>
-                  <dd className="flex flex-wrap gap-1.5">
-                    {k.areas.map((a) => (
-                      <Tag key={a}>{a}</Tag>
-                    ))}
+                  <dd>
+                    <Editable path={at("keywordStrategy", "areas")} value={k.areas} kind="lines" className="inline-flex flex-wrap gap-1.5">
+                      {k.areas.map((a) => (
+                        <Tag key={a}>{a}</Tag>
+                      ))}
+                    </Editable>
                   </dd>
                 </>
               )}
-              {placed?.map((p) => (
+              {(edit ? (Object.keys(PLACE_LABEL) as (keyof typeof PLACE_LABEL)[]).map((where) => ({ where, keywords: k.placements.filter((p) => p.where === where).map((p) => p.keyword) })) : placed)?.map((p) => (
                 <Fragment key={p.where}>
                   <dt className="text-muted-foreground">Use in {PLACE_LABEL[p.where]}</dt>
-                  <dd>{p.keywords.join(", ")}</dd>
+                  <dd>
+                    {/* One place's keywords, one per line: the others' are kept as they are. */}
+                    <Editable
+                      path={at("keywordStrategy", "placements")}
+                      value={p.keywords}
+                      kind="lines"
+                      merge={(lines) => [...k.placements.filter((x) => x.where !== p.where), ...(lines as string[]).map((keyword) => ({ keyword, where: p.where }))]}
+                    >
+                      {p.keywords.join(", ")}
+                    </Editable>
+                  </dd>
                 </Fragment>
               ))}
             </dl>
@@ -2195,11 +2784,27 @@ function ReadyToPaste({ s }: { s: AiSuggestions }) {
         {s.attributes.length > 0 && (
           <PasteBlock title="Attributes to add" note={`${s.attributes.length} not on your profile yet`} copy={s.attributes.map((a) => a.name).join("\n")}>
             <ul className="space-y-2 text-sm">
-              {s.attributes.map((a) => (
-                <li key={a.name}>
-                  <span className="text-xs text-muted-foreground">{a.group} · </span>
-                  <b className="font-semibold">{a.name}</b>
-                  <span className="text-muted-foreground"> — {a.why}</span>
+              {s.attributes.map((a, i) => (
+                <li key={`${i}-${a.name}`}>
+                  <span className="text-xs text-muted-foreground">
+                    <Editable path={at("attributes", i, "group")} value={a.group} required>
+                      {a.group}
+                    </Editable>{" "}
+                    ·{" "}
+                  </span>
+                  <b className="font-semibold">
+                    <Editable path={at("attributes", i, "name")} value={a.name} required>
+                      {a.name}
+                    </Editable>
+                  </b>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    —{" "}
+                    <Editable path={at("attributes", i, "why")} value={a.why} kind="long" required>
+                      {a.why}
+                    </Editable>
+                  </span>{" "}
+                  <EditButton remove path={at("attributes")} next={() => without(s.attributes, i)} label="Remove this attribute" />
                 </li>
               ))}
             </ul>
@@ -2212,15 +2817,28 @@ function ReadyToPaste({ s }: { s: AiSuggestions }) {
                 <li key={i} className="rounded-lg border border-border print:break-inside-avoid">
                   <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
                     <span className="flex min-w-0 items-center gap-2 text-xs font-semibold">
-                      <span className="truncate">{r.author}</span>
-                      {r.rating != null && <Stars value={r.rating} size="h-3 w-3" />}
+                      <span className="truncate">
+                        <Editable path={at("reviewReplies", i, "author")} value={r.author} required>
+                          {r.author}
+                        </Editable>
+                      </span>
+                      <Editable path={at("reviewReplies", i, "rating")} value={r.rating} kind={{ options: ["1", "2", "3", "4", "5"] }} merge={(v) => Number(v)} placeholder="Stars">
+                        {r.rating != null && <Stars value={r.rating} size="h-3 w-3" />}
+                      </Editable>
                     </span>
                     <span className="print:hidden">
                       <CopyButton text={r.reply} />
+                      <EditButton remove path={at("reviewReplies")} next={() => without(s.reviewReplies, i)} label="Remove this reply" />
                     </span>
                   </div>
-                  {r.review && <p className="line-clamp-2 px-3 pt-2.5 text-xs italic text-muted-foreground">“{r.review}”</p>}
-                  <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{r.reply}</p>
+                  {(r.review || edit) && (
+                    <Editable path={at("reviewReplies", i, "review")} value={r.review} kind="long" block placeholder="The review">
+                      <p className="line-clamp-2 px-3 pt-2.5 text-xs italic text-muted-foreground">“{r.review}”</p>
+                    </Editable>
+                  )}
+                  <Editable path={at("reviewReplies", i, "reply")} value={r.reply} kind="long" block required>
+                    <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{r.reply}</p>
+                  </Editable>
                 </li>
               ))}
             </ul>
@@ -2280,6 +2898,8 @@ const withVerb = (step: string) => {
  */
 function AiPlanRow({
   task,
+  at: ti,
+  tasks,
   checks,
   onJump,
   open,
@@ -2287,6 +2907,9 @@ function AiPlanRow({
   extra,
 }: {
   task: AiPlanTask
+  /** Where the task sits in the plan's tasks, for editing. */
+  at: number
+  tasks: AiPlanTask[]
   checks: Map<string, Check>
   onJump?: (id: string) => void
   open: boolean
@@ -2297,46 +2920,110 @@ function AiPlanRow({
   const s = task.solution
   const linked = task.checks.map((id) => checks.get(id)).filter((c): c is Check => !!c && !c.manual && c.status !== "pass")
   const fixes = [...new Set(task.checks.map((id) => checks.get(id)?.fix).filter((f): f is string => !!f))]
-  const side = !!s?.paste.length || !!extra
+  const edit = useInlineEdit()
+  const side = !!s?.paste.length || !!extra || (!!s && !!edit)
+  const at = (...path: Path): Path => ["aiPlan", "tasks", ti, ...path]
+  const sol = (...path: Path): Path => at("solution", ...path)
   return (
     <li className={`border-b border-border last:border-b-0 print:break-inside-avoid ${open ? "bg-brand-soft/30" : ""}`}>
       <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-muted/40">
-        <span role="img" aria-label={task.status === "manual" ? "Check by hand" : STATUS_LABEL[task.status]} className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT_STYLE[task.status]}`} />
+        <Editable path={at("status")} value={task.status} kind={{ options: [...STATUSES, "manual"] }}>
+          <span role="img" aria-label={task.status === "manual" ? "Check by hand" : STATUS_LABEL[task.status]} className={`block h-2.5 w-2.5 shrink-0 rounded-full ${DOT_STYLE[task.status]}`} />
+        </Editable>
         <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
-          <span className="text-sm font-semibold">{shortTitle(task)}</span>
-          <span className="text-[13px] text-muted-foreground">{task.status === "manual" ? "Check this in your profile" : task.found}</span>
+          <span className="text-sm font-semibold">
+            <Editable path={at("title")} value={task.title} required>
+              {shortTitle(task)}
+            </Editable>
+          </span>
+          <span className="text-[13px] text-muted-foreground">
+            {task.status === "manual" ? (
+              "Check this in your profile"
+            ) : (
+              <Editable path={at("found")} value={task.found} placeholder="What the audit found">
+                {task.found}
+              </Editable>
+            )}
+          </span>
         </span>
-        {s && <span className="hidden whitespace-nowrap text-[13px] text-muted-foreground sm:inline">{s.effort}</span>}
-        {s && <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PRIORITY_STYLE[s.impact]}`}>{IMPACT_LABEL[s.impact]}</span>}
+        {s && (
+          <span className="hidden whitespace-nowrap text-[13px] text-muted-foreground sm:inline">
+            <Editable path={sol("effort")} value={s.effort} required>
+              {s.effort}
+            </Editable>
+          </span>
+        )}
+        {s && (
+          <Editable path={sol("impact")} value={s.impact} kind={{ options: PRIORITIES }}>
+            <span className={`inline-block shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${PRIORITY_STYLE[s.impact]}`}>{IMPACT_LABEL[s.impact]}</span>
+          </Editable>
+        )}
+        <EditButton remove path={["aiPlan", "tasks"]} next={() => without(tasks, ti)} label="Remove this task" />
         <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform print:hidden ${open ? "rotate-90" : ""}`} aria-hidden />
       </button>
       <div className={`${open ? "grid" : "hidden"} gap-6 px-4 pb-5 pt-1 print:grid sm:pl-[42px] ${side ? "md:grid-cols-2" : ""}`}>
         <div className="space-y-3.5">
           {s ? (
             <>
-              <p className="text-sm leading-relaxed text-foreground/80">{s.why}</p>
+              {edit && (
+                <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  Order:{" "}
+                  <Editable path={sol("priority")} value={s.priority} kind={{ options: PRIORITIES }}>
+                    {AI_PLAN_GROUPS.find((g) => g.key === s.priority)?.name}
+                  </Editable>
+                  <EditButton remove path={at("solution")} next={() => null} label="Remove the AI's solution" />
+                </p>
+              )}
+              <p className="text-sm leading-relaxed text-foreground/80">
+                <Editable path={sol("why")} value={s.why} kind="long" required>
+                  {s.why}
+                </Editable>
+              </p>
               <ol className="space-y-2">
                 {s.steps.map((step, i) => (
                   <li key={i} className="flex gap-2.5 text-sm leading-normal">
                     <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-soft text-xs font-semibold text-brand" aria-hidden>
                       {i + 1}
                     </span>
-                    <span>{withVerb(step)}</span>
+                    <span>
+                      <Editable path={sol("steps", i)} value={step} kind="long" required>
+                        {withVerb(step)}
+                      </Editable>{" "}
+                      <EditButton remove path={sol("steps")} next={() => without(s.steps, i)} label="Remove this step" />
+                    </span>
                   </li>
                 ))}
               </ol>
+              <EditButton path={sol("steps")} next={() => [...s.steps, "Do this next."]} label="Add a step" />
               <p className="text-xs leading-relaxed text-muted-foreground">
-                <span className="font-medium text-foreground">Expected impact:</span> {s.impactNote}
+                <span className="font-medium text-foreground">Expected impact:</span>{" "}
+                <Editable path={sol("impactNote")} value={s.impactNote} kind="long" required>
+                  {s.impactNote}
+                </Editable>
               </p>
             </>
-          ) : fixes.length ? (
-            <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
-              {fixes.map((fix) => (
-                <li key={fix}>{fix}</li>
-              ))}
-            </ul>
           ) : (
-            <p className="text-sm leading-relaxed">{task.what}.</p>
+            <>
+              {fixes.length ? (
+                <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed">
+                  {fixes.map((fix) => (
+                    <li key={fix}>{fix}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm leading-relaxed">
+                  <Editable path={at("what")} value={task.what} required>
+                    {task.what}
+                  </Editable>
+                  .
+                </p>
+              )}
+              <EditButton
+                path={at("solution")}
+                next={() => ({ priority: "medium", why: "Why it matters.", steps: ["Do this."], effort: "15 minutes", impact: "medium", impactNote: "What it changes.", paste: [] })}
+                label="Write a solution"
+              />
+            </>
           )}
           {linked.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -2365,14 +3052,22 @@ function AiPlanRow({
             {s?.paste.map((p, i) => (
               <div key={i} className="rounded-lg border border-border bg-card">
                 <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2">
-                  <span className="text-xs font-semibold text-muted-foreground">{p.label}</span>
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    <Editable path={sol("paste", i, "label")} value={p.label} required>
+                      {p.label}
+                    </Editable>
+                  </span>
                   <span className="print:hidden">
                     <CopyButton text={p.text} />
+                    <EditButton remove path={sol("paste")} next={() => without(s.paste, i)} label="Remove this text" />
                   </span>
                 </div>
-                <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{p.text}</p>
+                <Editable path={sol("paste", i, "text")} value={p.text} kind="long" block required>
+                  <p className="whitespace-pre-wrap px-3 py-2.5 text-sm leading-relaxed">{p.text}</p>
+                </Editable>
               </div>
             ))}
+            {s && <EditButton path={sol("paste")} next={() => [...s.paste, { kind: "text", label: "Text to paste", text: "Your text." }]} label="Add text to paste" />}
             {extra}
           </div>
         )}
@@ -2451,13 +3146,13 @@ function CategoryChecks({ report, category, className = "" }: { report: Report; 
   if (!cat || checks.length === 0) return null
   return (
     <Panel
-      title={cat.label}
+      title={<CategoryField category={cat} field="label" />}
       meta={
         <>
-          <span>
-            {cat.passed} passed · {cat.warned + cat.failed} to fix
+          <Figure k={`category.${cat.key}.counts`} text={`${cat.passed} passed · ${cat.warned + cat.failed} to fix`} />
+          <span className={`text-[15px] font-semibold tabular-nums ${cat.score !== null ? scoreText(cat.score) : ""}`}>
+            <CategoryField category={cat} field="score" />
           </span>
-          <span className={`text-[15px] font-semibold tabular-nums ${cat.score !== null ? scoreText(cat.score) : ""}`}>{cat.score ?? "—"}</span>
         </>
       }
       flush
@@ -2475,42 +3170,93 @@ function CategoryChecks({ report, category, className = "" }: { report: Report; 
 export function WebsiteHealth({ facts, report }: { facts: Facts; report: Report }) {
   const w = facts.website
   const found = w?.servicePages.filter((p) => p.url).length ?? 0
+  const edit = useInlineEdit()
   return (
     <div className="space-y-5">
       {!facts.business.website ? (
         <Notice>This profile has no website, so there is nothing to crawl. Adding one is the first fix.</Notice>
       ) : !w ? (
         <Notice>
-          {facts.website === undefined
-            ? "The website wasn't crawled in this audit. Run the audit again to add the website checks."
-            : "The website couldn't be crawled this time. The checks below are marked not verified."}
+          <Figure
+            k="website.notCrawled"
+            long
+            text={
+              facts.website === undefined
+                ? "The website wasn't crawled in this audit. Run the audit again to add the website checks."
+                : "The website couldn't be crawled this time. The checks below are marked not verified."
+            }
+          />
         </Notice>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Mobile speed"
             hint="Google PageSpeed (mobile) for the homepage, and how long the main content takes to appear (LCP; good is 2.5s or less)."
-            value={w.psi ? w.psi.score : "—"}
+            value={
+              w.psi ? (
+                <Editable path={["website", "psi", "score"]} value={w.psi.score} kind="number" required>
+                  {w.psi.score}
+                </Editable>
+              ) : (
+                "—"
+              )
+            }
             tone={w.psi ? scoreText(w.psi.score) : "text-foreground"}
-            caption={w.psi ? `LCP ${secs(w.psi.lcpMs)}` : "Not measured"}
+            caption={
+              w.psi ? (
+                <>
+                  LCP{" "}
+                  <Editable path={["website", "psi", "lcpMs"]} value={w.psi.lcpMs} kind="number" required>
+                    {secs(w.psi.lcpMs)}
+                  </Editable>
+                  {edit && " (ms)"}
+                </>
+              ) : (
+                <>
+                  Not measured <EditButton path={["website", "psi"]} next={() => ({ score: 50, lcpMs: 2500, cls: 0 })} label="Add" />
+                </>
+              )
+            }
             fill={w.psi?.score ?? null}
             fillClass={w.psi ? scoreFill(w.psi.score) : undefined}
           />
           <StatCard
             label="Service pages"
             hint="Services from the profile (the keyword and categories) that have a page on the site."
-            value={`${found}/${w.servicePages.length}`}
+            value={<Figure k="website.servicePages" text={`${found}/${w.servicePages.length}`} />}
             tone={found < w.servicePages.length ? "text-amber-600 dark:text-amber-400" : "text-foreground"}
-            caption={w.locationPages.length ? `${w.locationPages.length} location page${w.locationPages.length === 1 ? "" : "s"}` : "No location pages"}
+            caption={<Figure k="website.locationPages" text={w.locationPages.length ? `${w.locationPages.length} location page${w.locationPages.length === 1 ? "" : "s"}` : "No location pages"} />}
           />
           <StatCard
             label="Broken links"
             hint="Links on the homepage and service pages that lead to an error."
-            value={w.brokenLinks.length}
+            value={<Figure k="website.brokenLinks" text={w.brokenLinks.length} />}
             tone={w.brokenLinks.length ? "text-red-500" : "text-foreground"}
-            caption={`of ${w.linksChecked} checked`}
+            caption={
+              <>
+                of{" "}
+                <Editable path={["website", "linksChecked"]} value={w.linksChecked} kind="number" required>
+                  {w.linksChecked}
+                </Editable>{" "}
+                checked
+              </>
+            }
           />
-          <StatCard label="Pages found" hint="Pages on the site found in its links and sitemap." value={w.pagesFound} tone="text-foreground" caption={hostOf(w.finalUrl) ?? w.url} />
+          <StatCard
+            label="Pages found"
+            hint="Pages on the site found in its links and sitemap."
+            value={
+              <Editable path={["website", "pagesFound"]} value={w.pagesFound} kind="number" required>
+                {w.pagesFound}
+              </Editable>
+            }
+            tone="text-foreground"
+            caption={
+              <Editable path={["website", "finalUrl"]} value={w.finalUrl} required>
+                {hostOf(w.finalUrl) ?? w.url}
+              </Editable>
+            }
+          />
         </div>
       )}
 
@@ -2521,53 +3267,119 @@ export function WebsiteHealth({ facts, report }: { facts: Facts; report: Report 
             <Panel title="Homepage" meta={<ExtLink href={w.finalUrl} className={LINK}>Open</ExtLink>}>
               <KeyValues
                 rows={[
-                  ["Title", w.title ? <span className="line-clamp-2">{w.title}</span> : <span className="text-red-500">Missing</span>],
-                  ["Description", w.metaDescription ? `${w.metaDescription.length} chars` : <span className="text-red-500">Missing</span>],
-                  ["Main heading", w.h1 ? <span className="line-clamp-2">{w.h1}</span> : <span className="text-muted-foreground">None</span>],
-                  ["Schema", w.schemaTypes.length ? w.schemaTypes.slice(0, 3).join(", ") : <span className="text-muted-foreground">None</span>],
-                  ["SSL", w.ssl ? (w.ssl.valid ? (w.ssl.daysLeft != null ? `Valid, ${w.ssl.daysLeft} days left` : "Valid") : <span className="text-red-500">Invalid</span>) : "—"],
+                  [
+                    "Title",
+                    <Editable key="t" path={["website", "title"]} value={w.title}>
+                      {w.title ? <span className="line-clamp-2">{w.title}</span> : <span className="text-red-500">Missing</span>}
+                    </Editable>,
+                  ],
+                  [
+                    "Description",
+                    <Editable key="d" path={["website", "metaDescription"]} value={w.metaDescription} kind="long">
+                      {w.metaDescription ? `${w.metaDescription.length} chars` : <span className="text-red-500">Missing</span>}
+                    </Editable>,
+                  ],
+                  [
+                    "Main heading",
+                    <Editable key="h" path={["website", "h1"]} value={w.h1}>
+                      {w.h1 ? <span className="line-clamp-2">{w.h1}</span> : <span className="text-muted-foreground">None</span>}
+                    </Editable>,
+                  ],
+                  [
+                    "Schema",
+                    <Editable key="s" path={["website", "schemaTypes"]} value={w.schemaTypes} kind="lines">
+                      {w.schemaTypes.length ? w.schemaTypes.slice(0, 3).join(", ") : <span className="text-muted-foreground">None</span>}
+                    </Editable>,
+                  ],
+                  [
+                    "SSL",
+                    w.ssl ? (
+                      <span key="ssl">
+                        <Editable path={["website", "ssl", "valid"]} value={w.ssl.valid} kind="bool">
+                          {w.ssl.valid ? "Valid" : <span className="text-red-500">Invalid</span>}
+                        </Editable>
+                        {(w.ssl.valid && w.ssl.daysLeft != null) || edit ? ", " : ""}
+                        <Editable path={["website", "ssl", "daysLeft"]} value={w.ssl.daysLeft} kind="number" placeholder="days left">
+                          {w.ssl.valid && w.ssl.daysLeft != null ? `${w.ssl.daysLeft} days left` : null}
+                        </Editable>
+                      </span>
+                    ) : (
+                      "—"
+                    ),
+                  ],
                 ]}
               />
             </Panel>
             <Panel title="Pages for your services" hint="The page that covers each service best, from its address, title and main heading." flush>
               <div className="divide-y divide-border">
-                {w.servicePages.map((p) => (
-                  <div key={p.term} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px]">
-                    <span className="truncate first-letter:uppercase">{p.term}</span>
-                    {p.url ? (
-                      <ExtLink href={p.url} className="max-w-[55%] shrink-0 truncate text-brand">
-                        {pathOf(p.url)}
-                      </ExtLink>
-                    ) : (
-                      <span className="shrink-0 text-red-500">No page</span>
-                    )}
+                {w.servicePages.map((p, i) => (
+                  <div key={`${i}-${p.term}`} className="flex items-baseline justify-between gap-4 px-4 py-2.5 text-[13px]">
+                    <span className="truncate first-letter:uppercase">
+                      <Editable path={["website", "servicePages", i, "term"]} value={p.term} required>
+                        {p.term}
+                      </Editable>
+                    </span>
+                    <span className="flex max-w-[55%] shrink-0 items-center gap-1">
+                      <Editable path={["website", "servicePages", i, "url"]} value={p.url} placeholder="No page">
+                        {p.url ? (
+                          <ExtLink href={p.url} className="block truncate text-brand">
+                            {pathOf(p.url)}
+                          </ExtLink>
+                        ) : (
+                          <span className="text-red-500">No page</span>
+                        )}
+                      </Editable>
+                      <EditButton remove path={["website", "servicePages"]} next={() => without(w.servicePages, i)} />
+                    </span>
                   </div>
                 ))}
+                <div className="px-4 py-2.5 empty:hidden">
+                  <EditButton path={["website", "servicePages"]} next={() => [...w.servicePages, { term: "new service", url: null }]} label="Add a service" />
+                </div>
               </div>
             </Panel>
-            {w.locationPages.length > 0 && (
+            {(w.locationPages.length > 0 || edit) && (
               <Panel title="Location pages" flush>
-                <div className="divide-y divide-border">
-                  {w.locationPages.map((u) => (
-                    <ExtLink key={u} href={u} className="block truncate px-4 py-2.5 text-[13px] text-brand">
-                      {pathOf(u)}
-                    </ExtLink>
-                  ))}
-                </div>
+                <Editable path={["website", "locationPages"]} value={w.locationPages} kind="lines" block placeholder="Add location pages, one URL per line">
+                  <div className="divide-y divide-border">
+                    {w.locationPages.map((u) => (
+                      <ExtLink key={u} href={u} className="block truncate px-4 py-2.5 text-[13px] text-brand">
+                        {pathOf(u)}
+                      </ExtLink>
+                    ))}
+                  </div>
+                </Editable>
               </Panel>
             )}
-            {w.brokenLinks.length > 0 && (
+            {(w.brokenLinks.length > 0 || edit) && (
               <Panel title="Broken links" flush>
                 <div className="divide-y divide-border">
-                  {w.brokenLinks.slice(0, 15).map((l) => (
-                    <div key={`${l.page}-${l.url}`} className="px-4 py-2.5 text-[13px]">
+                  {(edit ? w.brokenLinks : w.brokenLinks.slice(0, 15)).map((l, i) => (
+                    <div key={`${i}-${l.page}-${l.url}`} className="px-4 py-2.5 text-[13px]">
                       <div className="flex items-baseline gap-2">
-                        <span className="shrink-0 font-medium tabular-nums text-red-500">{l.status ?? "Error"}</span>
-                        <span className="truncate">{l.url}</span>
+                        <span className="shrink-0 font-medium tabular-nums text-red-500">
+                          <Editable path={["website", "brokenLinks", i, "status"]} value={l.status} kind="number" placeholder="Error">
+                            {l.status ?? "Error"}
+                          </Editable>
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">
+                          <Editable path={["website", "brokenLinks", i, "url"]} value={l.url} required>
+                            {l.url}
+                          </Editable>
+                        </span>
+                        <EditButton remove path={["website", "brokenLinks"]} next={() => without(w.brokenLinks, i)} />
                       </div>
-                      <div className="truncate text-xs text-muted-foreground">on {pathOf(l.page)}</div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        on{" "}
+                        <Editable path={["website", "brokenLinks", i, "page"]} value={l.page} required>
+                          {pathOf(l.page)}
+                        </Editable>
+                      </div>
                     </div>
                   ))}
+                  <div className="px-4 py-2.5 empty:hidden">
+                    <EditButton path={["website", "brokenLinks"]} next={() => [...w.brokenLinks, { url: w.finalUrl, status: 404, page: w.finalUrl }]} label="Add a broken link" />
+                  </div>
                 </div>
               </Panel>
             )}
@@ -2600,7 +3412,9 @@ function DirectoryLinks({ rows }: { rows: NonNullable<Report["directories"]> }) 
           const href = d.you === "listed" ? (d.yourListing ?? d.url) : d.you === "missing" ? d.addUrl : d.url
           return (
             <ExtLink key={d.name} href={href} className="inline-flex items-center gap-1.5 rounded-[5px] border border-border bg-card px-2 py-1 text-xs hover:bg-muted">
-              <span className="font-medium">{d.name}</span>
+              <span className="font-medium">
+                <Figure k={`directory.${d.name}`} text={d.name} />
+              </span>
               {s && <span className={s.tone}>{s.label}</span>}
             </ExtLink>
           )
@@ -2616,13 +3430,20 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
   if (!c) {
     return (
       <Notice>
-        {c === undefined
-          ? "Local directories weren't checked in this audit. Run the audit again to see where the business is listed."
-          : "The local directories couldn't be reached this time. Run the audit again to check them."}
+        <Figure
+          k="citations.notChecked"
+          long
+          text={
+            c === undefined
+              ? "Local directories weren't checked in this audit. Run the audit again to see where the business is listed."
+              : "The local directories couldn't be reached this time. Run the audit again to check them."
+          }
+        />
       </Notice>
     )
   }
   const count = (s: keyof typeof CITATION_STYLE) => c.sites.filter((x) => x.status === s).length
+  const site = (name: string) => c.sites.findIndex((x) => x.name === name)
   const rows = report.directories ?? []
   const rivals = facts.competitorCitations ?? []
   const used = rows.filter((r) => r.competitors.length > 0)
@@ -2630,16 +3451,41 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="You're listed on" hint="Directories where the business already has a live listing." value={count("listed")} tone="text-green-600 dark:text-green-400" caption={`of ${c.sites.length} directories`} />
-        <StatCard label="Missing" hint="Directories where the business has no listing yet." value={count("missing")} tone={count("missing") ? "text-red-500" : "text-foreground"} caption="Get listed below" />
+        <StatCard
+          label="You're listed on"
+          hint="Directories where the business already has a live listing."
+          value={<Figure k="citations.listedOn" text={count("listed")} />}
+          tone="text-green-600 dark:text-green-400"
+          caption={<Figure k="citations.directories" text={`of ${c.sites.length} directories`} />}
+        />
+        <StatCard
+          label="Missing"
+          hint="Directories where the business has no listing yet."
+          value={<Figure k="citations.missing" text={count("missing")} />}
+          tone={count("missing") ? "text-red-500" : "text-foreground"}
+          caption="Get listed below"
+        />
         <StatCard
           label="Competitors are on"
           hint="Directories where at least one of the top 3 competitors has a live listing, and how many of those the business is missing from."
-          value={rivals.length ? used.length : "—"}
+          value={<Figure k="citations.rivalsOn" text={rivals.length ? used.length : "—"} />}
           tone="text-foreground"
-          caption={rivals.length ? `You're missing ${gaps.length} of them` : "Not checked in this audit"}
+          caption={<Figure k="citations.rivalsOnCaption" text={rivals.length ? `You're missing ${gaps.length} of them` : "Not checked in this audit"} />}
         />
-        <StatCard label="Couldn't check" hint="Directories that didn't answer this time. They aren't counted against the business." value={count("unreachable")} tone="text-foreground" caption={`Checked ${fmtDay(c.checkedAt)}`} />
+        <StatCard
+          label="Couldn't check"
+          hint="Directories that didn't answer this time. They aren't counted against the business."
+          value={<Figure k="citations.unreachable" text={count("unreachable")} />}
+          tone="text-foreground"
+          caption={
+            <>
+              Checked{" "}
+              <Editable path={["citations", "checkedAt"]} value={c.checkedAt} kind="date" required>
+                {fmtDay(c.checkedAt)}
+              </Editable>
+            </>
+          }
+        />
       </div>
 
       <CategoryChecks report={report} category="citations" />
@@ -2647,9 +3493,11 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
       {rivals.length > 0 && (
         <Panel title="Your top 3 competitors' citations" hint="Live listings the top competitors already have on these directories. Each link opens the published listing.">
           <div className="grid gap-4 lg:grid-cols-3">
-            {rivals.map((r) => (
-              <RivalCitationCard key={`${r.rank}-${r.title}`} rival={r} profile={facts.competitorProfiles?.find((p) => p.rank === r.rank) ?? null} rows={rows} />
-            ))}
+            {rivals.map((r, i) => {
+              const profiles = facts.competitorProfiles ?? []
+              const pi = profiles.findIndex((p) => p.rank === r.rank)
+              return <RivalCitationCard key={`${r.rank}-${r.title}`} rival={r} at={i} profile={profiles[pi] ?? null} profileAt={pi} rows={rows} />
+            })}
           </div>
         </Panel>
       )}
@@ -2678,17 +3526,30 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
                 <tr key={d.name}>
                   <td className={TD}>
                     <ExtLink href={d.url} className="font-medium">
-                      {d.name}
+                      <Figure k={`directory.${d.name}`} text={d.name} />
                     </ExtLink>
                   </td>
-                  <td className={`${TD} ${d.you ? CITATION_STYLE[d.you].tone : "text-muted-foreground"}`}>{d.you ? CITATION_STYLE[d.you].label : "—"}</td>
+                  <td className={`${TD} ${d.you ? CITATION_STYLE[d.you].tone : "text-muted-foreground"}`}>
+                    {site(d.name) >= 0 ? (
+                      <Editable path={["citations", "sites", site(d.name), "status"]} value={d.you} kind={{ options: ["listed", "missing", "unreachable"] }}>
+                        {d.you ? CITATION_STYLE[d.you].label : "—"}
+                      </Editable>
+                    ) : d.you ? (
+                      CITATION_STYLE[d.you].label
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   {rivals.length > 0 && (
                     <td className={TD}>
                       {d.competitors.length ? (
                         <span className="flex flex-wrap gap-1.5">
                           {d.competitors.map((x) => (
                             <ExtLink key={x.rank} href={x.listingUrl} className="rounded-[5px] bg-muted px-1.5 py-0.5 text-xs">
-                              #{x.rank} {x.title}
+                              #{x.rank}{" "}
+                              <Editable path={["competitorCitations", rivals.findIndex((r) => r.rank === x.rank), "title"]} value={x.title} required>
+                                {x.title}
+                              </Editable>
                             </ExtLink>
                           ))}
                         </span>
@@ -2699,10 +3560,21 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
                   )}
                   <td className={`${TD} text-right`}>
                     <span className="inline-flex flex-wrap justify-end gap-x-3 gap-y-1">
-                      {d.you === "listed" && d.yourListing && (
-                        <ExtLink href={d.yourListing} className="text-brand">
-                          View listing
-                        </ExtLink>
+                      {d.you === "listed" && site(d.name) >= 0 ? (
+                        <Editable path={["citations", "sites", site(d.name), "listingUrl"]} value={d.yourListing} placeholder="Listing URL">
+                          {d.yourListing && (
+                            <ExtLink href={d.yourListing} className="text-brand">
+                              View listing
+                            </ExtLink>
+                          )}
+                        </Editable>
+                      ) : (
+                        d.you === "listed" &&
+                        d.yourListing && (
+                          <ExtLink href={d.yourListing} className="text-brand">
+                            View listing
+                          </ExtLink>
+                        )
                       )}
                       {d.you === "missing" && (
                         <ExtLink href={d.addUrl} className="font-medium text-brand">
@@ -2734,13 +3606,24 @@ export function LocalCitations({ facts, report }: { facts: Facts; report: Report
 /** One competitor: who they are, and up to five of their live listings, the most shared directories first. */
 function RivalCitationCard({
   rival,
+  at,
   profile,
+  profileAt,
   rows,
 }: {
   rival: NonNullable<Facts["competitorCitations"]>[number]
+  /** Where the rival and its profile sit in the facts, for editing. */
+  at: number
   profile: NonNullable<Facts["competitorProfiles"]>[number] | null
+  profileAt: number
   rows: NonNullable<Report["directories"]>
 }) {
+  const edit = useInlineEdit()
+  const p = (field: keyof NonNullable<typeof profile>, children: ReactNode, kind: "text" | "number" = "text") => (
+    <Editable path={["competitorProfiles", profileAt, field]} value={profile?.[field]} kind={kind} placeholder={field}>
+      {children}
+    </Editable>
+  )
   const live = rows.flatMap((d) => {
     const hit = d.competitors.find((x) => x.rank === rival.rank)
     return hit ? [{ name: d.name, url: hit.listingUrl, shared: d.competitors.length }] : []
@@ -2749,28 +3632,44 @@ function RivalCitationCard({
   return (
     <div className="flex min-w-0 flex-col gap-3 rounded-[10px] border border-border p-4">
       <div className="min-w-0">
-        <div className="text-xs text-muted-foreground">#{rival.rank} for the keyword</div>
-        <div className="truncate text-[14px] font-semibold">{rival.title}</div>
-        <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-          {profile && (
-            <div>
-              {profile.rating != null ? `${profile.rating.toFixed(1)}★` : "No rating"}
-              {profile.reviewCount != null ? ` · ${profile.reviewCount.toLocaleString()} reviews` : ""}
-              {profile.category ? ` · ${profile.category}` : ""}
-            </div>
-          )}
-          {profile?.address && <div className="truncate">{profile.address}</div>}
-          {profile?.phone && <div>{profile.phone}</div>}
-          {profile?.website && (
-            <ExtLink href={profile.website} className="block truncate text-brand">
-              {hostOf(profile.website) ?? profile.website}
-            </ExtLink>
-          )}
+        <div className="text-xs text-muted-foreground">
+          #
+          <Editable path={["competitorCitations", at, "rank"]} value={rival.rank} kind="number" required>
+            {rival.rank}
+          </Editable>{" "}
+          for the keyword
         </div>
+        <div className="truncate text-[14px] font-semibold">
+          <Editable path={["competitorCitations", at, "title"]} value={rival.title} required>
+            {rival.title}
+          </Editable>
+        </div>
+        {profile && (
+          <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+            <div>
+              {p("rating", profile.rating != null ? `${profile.rating.toFixed(1)}★` : "No rating", "number")}
+              {(profile.reviewCount != null || edit) && " · "}
+              {p("reviewCount", profile.reviewCount != null ? `${profile.reviewCount.toLocaleString()} reviews` : "", "number")}
+              {(profile.category || edit) && " · "}
+              {p("category", profile.category)}
+            </div>
+            {(profile.address || edit) && <div className="truncate">{p("address", profile.address)}</div>}
+            {(profile.phone || edit) && <div>{p("phone", profile.phone)}</div>}
+            {(profile.website || edit) &&
+              p(
+                "website",
+                profile.website && (
+                  <ExtLink href={profile.website} className="block truncate text-brand">
+                    {hostOf(profile.website) ?? profile.website}
+                  </ExtLink>
+                ),
+              )}
+          </div>
+        )}
       </div>
       <div className="border-t border-border pt-3">
         <div className="mb-1.5 text-xs font-medium">
-          Live citations: {live.length} of {rival.citations.sites.length}
+          <Figure k={`rivalCitations.${rival.cid ?? rival.title}.live`} text={`Live citations: ${live.length} of ${rival.citations.sites.length}`} />
         </div>
         {shown.length === 0 ? (
           <p className="text-xs text-muted-foreground">No listings found on these directories.</p>
@@ -2796,21 +3695,36 @@ function RivalCitationCard({
 
 function LatestPosts({ facts }: { facts: Facts }) {
   const posts = facts.posts
-  if (posts === undefined) return null
+  const edit = useInlineEdit()
+  if (posts === undefined && !edit) return null
+  const blank = { publishedAt: today(), text: "New post", url: null, image: null, links: [] }
   return (
     <Panel title="Latest Google Posts" hint="The newest posts on the profile: offers, news and events." flush>
       {!posts ? (
-        <p className="p-4 text-[13px] text-muted-foreground">Posts couldn&apos;t be fetched this time.</p>
-      ) : posts.items.length === 0 ? (
+        <p className="p-4 text-[13px] text-muted-foreground">
+          Posts couldn&apos;t be fetched this time. <EditButton path={["posts"]} next={() => ({ requested: 0, items: [blank] })} label="Add a post" />
+        </p>
+      ) : posts.items.length === 0 && !edit ? (
         <p className="p-4 text-[13px] text-muted-foreground">No posts on this profile.</p>
       ) : (
         <div className="divide-y divide-border">
-          {posts.items.slice(0, 5).map((p, i) => (
+          {/* While editing, every post: the report shows the newest five. */}
+          {(edit ? posts.items : posts.items.slice(0, 5)).map((p, i) => (
             <div key={i} className="px-4 py-2.5 text-[13px]">
-              <div className="text-xs text-muted-foreground">{p.publishedAt ? fmtDay(p.publishedAt) : "Undated"}</div>
-              {p.text && <p className="mt-0.5 line-clamp-3 leading-relaxed">{p.text}</p>}
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <Editable path={["posts", "items", i, "publishedAt"]} value={p.publishedAt} kind="date" placeholder="Undated">
+                  {p.publishedAt ? fmtDay(p.publishedAt) : "Undated"}
+                </Editable>
+                <EditButton remove path={["posts", "items"]} next={() => without(posts.items, i)} label="Remove this post" />
+              </div>
+              <Editable path={["posts", "items", i, "text"]} value={p.text} kind="long" block placeholder="Add the post's text" className="mt-0.5">
+                {p.text && <p className="mt-0.5 line-clamp-3 leading-relaxed">{p.text}</p>}
+              </Editable>
             </div>
           ))}
+          <div className="px-4 py-2.5 empty:hidden">
+            <EditButton path={["posts", "items"]} next={() => [blank, ...posts.items]} label="Add a post" />
+          </div>
         </div>
       )}
     </Panel>
@@ -2819,7 +3733,9 @@ function LatestPosts({ facts }: { facts: Facts }) {
 
 function BuyingIntent({ facts }: { facts: Facts }) {
   const ranks = facts.commercialRanks
-  if (!ranks?.length) return null
+  const edit = useInlineEdit()
+  if (!ranks?.length && !edit) return null
+  const list = ranks ?? []
   return (
     <Panel title="Buying-intent searches" hint="What customers ready to call search for, searched from the business's own location." flush>
       <div className="overflow-x-auto">
@@ -2832,17 +3748,33 @@ function BuyingIntent({ facts }: { facts: Facts }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {ranks.map((r) => (
-              <tr key={r.keyword}>
-                <td className={`${TD} font-medium`}>{r.keyword}</td>
-                <td className={`${TD} tabular-nums ${r.rank != null && r.rank <= 3 ? "text-green-600 dark:text-green-400" : r.rank != null && r.rank <= 10 ? "text-amber-600 dark:text-amber-400" : "text-red-500"}`}>
-                  {r.rank != null ? `#${r.rank}` : `${r.depth}+`}
+            {list.map((r, i) => (
+              <tr key={`${i}-${r.keyword}`}>
+                <td className={`${TD} font-medium`}>
+                  <Editable path={["commercialRanks", i, "keyword"]} value={r.keyword} required>
+                    {r.keyword}
+                  </Editable>
                 </td>
-                <td className={`${TD} text-muted-foreground`}>{r.top.join(" · ") || "—"}</td>
+                <td className={`${TD} tabular-nums ${r.rank != null && r.rank <= 3 ? "text-green-600 dark:text-green-400" : r.rank != null && r.rank <= 10 ? "text-amber-600 dark:text-amber-400" : "text-red-500"}`}>
+                  <Editable path={["commercialRanks", i, "rank"]} value={r.rank} kind="number" placeholder={`${r.depth}+`}>
+                    {r.rank != null ? `#${r.rank}` : `${r.depth}+`}
+                  </Editable>
+                </td>
+                <td className={`${TD} text-muted-foreground`}>
+                  <span className="inline-flex items-center gap-2">
+                    <Editable path={["commercialRanks", i, "top"]} value={r.top} kind="lines" placeholder="Top three">
+                      {r.top.join(" · ") || "—"}
+                    </Editable>
+                    <EditButton remove path={["commercialRanks"]} next={() => without(list, i)} label="Remove this search" />
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="px-4 py-2.5 empty:hidden">
+        <EditButton path={["commercialRanks"]} next={() => [...list, { keyword: "new search near me", rank: null, depth: 20, top: [] }]} label="Add a search" />
       </div>
     </Panel>
   )
@@ -2861,9 +3793,25 @@ function RivalProfiles({ facts }: { facts: Facts }) {
   const yours = ownCategories(b)
   const own = facts.reviews ? in90(facts.reviews.items.map((r) => r.publishedAt).filter((d): d is string => !!d), facts.reviews.requested) : "—"
   const rows = [
-    { key: "you", title: `${b.name} (you)`, rating: b.rating, reviews: b.reviewCount, recent: own, photos: b.totalPhotos, primary: b.category, secondary: b.additionalCategories, own: undefined },
-    ...rivals.map((r) => ({
-      key: `${r.rank}-${r.title}`,
+    {
+      key: "you",
+      at: ["business"] as Path,
+      nameKey: "name",
+      name: b.name,
+      title: `${b.name} (you)`,
+      rating: b.rating,
+      reviews: b.reviewCount,
+      recent: own,
+      photos: b.totalPhotos,
+      primary: b.category,
+      secondary: b.additionalCategories,
+      own: undefined,
+    },
+    ...rivals.map((r, i) => ({
+      key: `${i}-${r.rank}-${r.title}`,
+      at: ["competitorProfiles", i] as Path,
+      nameKey: "title",
+      name: r.title,
       title: `#${r.rank} ${r.title}`,
       rating: r.rating,
       reviews: r.reviewCount,
@@ -2895,13 +3843,39 @@ function RivalProfiles({ facts }: { facts: Facts }) {
           <tbody className="divide-y divide-border">
             {rows.map((r, i) => (
               <tr key={r.key} className={i === 0 ? "bg-brand-soft/40" : ""}>
-                <td className={`${TD} font-medium`}>{r.title}</td>
-                <td className={`${TD} text-right tabular-nums`}>{r.rating?.toFixed(1) ?? "—"}</td>
-                <td className={`${TD} text-right tabular-nums`}>{r.reviews?.toLocaleString() ?? "—"}</td>
-                <td className={`${TD} text-right tabular-nums`}>{r.recent}</td>
-                <td className={`${TD} text-right tabular-nums`}>{r.photos?.toLocaleString() ?? "—"}</td>
+                <td className={`${TD} font-medium`}>
+                  <Editable path={[...r.at, r.nameKey]} value={r.name} required>
+                    {r.title}
+                  </Editable>
+                  {i > 0 && <EditButton remove path={["competitorProfiles"]} next={() => without(rivals, i - 1)} label="Remove this competitor" className="ml-1" />}
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  <Editable path={[...r.at, "rating"]} value={r.rating} kind="number">
+                    {r.rating?.toFixed(1) ?? "—"}
+                  </Editable>
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  <Editable path={[...r.at, "reviewCount"]} value={r.reviews} kind="number">
+                    {r.reviews?.toLocaleString() ?? "—"}
+                  </Editable>
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  <Figure k={`profiles.recent.${r.at.join(".")}`} text={r.recent} />
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>
+                  <Editable path={[...r.at, "totalPhotos"]} value={r.photos} kind="number">
+                    {r.photos?.toLocaleString() ?? "—"}
+                  </Editable>
+                </td>
                 <td className={TD}>
-                  <CategoryTags primary={r.primary} secondary={r.secondary} own={r.own} />
+                  <span className="flex flex-wrap items-center gap-1">
+                    <Editable path={[...r.at, "category"]} value={r.primary} placeholder="Primary category">
+                      {r.primary && <Tag primary missing={!!r.own && !r.own.has(r.primary.toLowerCase())}>{r.primary}</Tag>}
+                    </Editable>
+                    <Editable path={[...r.at, "additionalCategories"]} value={r.secondary} kind="lines" placeholder="Secondary categories" className="inline-flex flex-wrap gap-1">
+                      <CategoryTags primary={null} secondary={r.secondary} own={r.own} />
+                    </Editable>
+                  </span>
                 </td>
               </tr>
             ))}
@@ -2920,27 +3894,33 @@ function ReviewQuality({ report }: { report: Report }) {
   const hours = s.medianReplyHours
   return (
     <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard label="New reviews" hint="Reviews received in the last 30 and 90 days." value={n(s.last30)} tone="text-foreground" caption={`in 30 days · ${n(s.last90)} in 90`} />
+      <StatCard
+        label="New reviews"
+        hint="Reviews received in the last 30 and 90 days."
+        value={<Figure k="reviews.new30" text={n(s.last30)} />}
+        tone="text-foreground"
+        caption={<Figure k="reviews.new90" text={`in 30 days · ${n(s.last90)} in 90`} />}
+      />
       <StatCard
         label="Reply time"
         hint="Typical (median) time from a review to the owner's reply. Good is under two days."
-        value={hours == null ? "—" : hours < 48 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`}
+        value={<Figure k="reviews.replyTime" text={hours == null ? "—" : hours < 48 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)}d`} />}
         tone={hours != null && hours > 168 ? "text-red-500" : "text-foreground"}
-        caption={hours == null ? "No replies to measure" : "median"}
+        caption={<Figure k="reviews.replyTimeCaption" text={hours == null ? "No replies to measure" : "median"} />}
       />
       <StatCard
         label="Negative reviews"
         hint="Share of all reviews that are 1 or 2 stars."
-        value={s.negativeShare != null ? `${Math.round(s.negativeShare * 100)}%` : "—"}
+        value={<Figure k="reviews.negative" text={s.negativeShare != null ? `${Math.round(s.negativeShare * 100)}%` : "—"} />}
         tone={s.negativeShare != null && s.negativeShare > 0.15 ? "text-red-500" : "text-foreground"}
         caption="1–2★ of all reviews"
       />
       <StatCard
         label="Mention the service"
         hint="Recent reviews that name the keyword or category: they help the profile rank for it."
-        value={s.keywordMentions ? `${s.keywordMentions.count}/${s.sampled}` : "—"}
+        value={<Figure k="reviews.mentions" text={s.keywordMentions ? `${s.keywordMentions.count}/${s.sampled}` : "—"} />}
         tone="text-foreground"
-        caption={s.keywordMentions ? `name “${s.keywordMentions.term}”` : "—"}
+        caption={<Figure k="reviews.mentionsCaption" text={s.keywordMentions ? `name “${s.keywordMentions.term}”` : "—"} />}
       />
     </div>
   )
