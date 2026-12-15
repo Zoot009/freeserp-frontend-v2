@@ -37,6 +37,7 @@ import {
   findLeaderboardRow,
   rivalGrid,
   withTargetRank,
+  withResultRank,
   bestOf,
   contenders,
   gaps,
@@ -575,27 +576,56 @@ export function Tabs({
 
 const rankLabel = (vis: NonNullable<Facts["visibility"]>) => (vis.rank !== null ? `#${vis.rank}` : `${vis.depth}+`)
 
-/** The local-rank stat's label and figure, each editable. */
-const rankStat = (vis: Facts["visibility"]) => ({
-  label: vis ? (
-    <>
-      Rank for “
-      <Editable path={["visibility", "keyword"]} value={vis.keyword} required>
-        {vis.keyword}
-      </Editable>
-      ”
-    </>
-  ) : (
-    "Local rank"
-  ),
-  value: vis ? (
-    <Editable path={["visibility", "rank"]} value={vis.rank} kind="number" placeholder="Not ranked">
-      {rankLabel(vis)}
+/**
+ * A rank in the Maps results at the business, editable: the row moves there and
+ * the others make room, so the comparison, the results table and the rank stat
+ * all follow. `i` is the row in visibility.results; -1, the business when it
+ * isn't listed.
+ */
+function ResultRank({ facts, i, placeholder, children }: { facts: Facts; i: number; placeholder?: string; children: ReactNode }) {
+  const vis = facts.visibility
+  if (!vis) return <>{children}</>
+  const row = vis.results[i]
+  return (
+    <Editable
+      path={["visibility"]}
+      value={row ? row.rank : vis.rank}
+      kind="number"
+      required={!!row && !row.isTarget}
+      placeholder={placeholder}
+      merge={(v) => withResultRank(vis, i, v as number | null, facts.business)}
+    >
+      {children}
     </Editable>
-  ) : (
-    "—"
-  ),
-})
+  )
+}
+/** Where the business's own row is in the Maps results, -1 when it isn't listed. */
+const ownRow = (facts: Facts) => facts.visibility?.results.findIndex((r) => r.isTarget) ?? -1
+
+/** The local-rank stat's label and figure, each editable. */
+const rankStat = (facts: Facts) => {
+  const vis = facts.visibility
+  return {
+    label: vis ? (
+      <>
+        Rank for “
+        <Editable path={["visibility", "keyword"]} value={vis.keyword} required>
+          {vis.keyword}
+        </Editable>
+        ”
+      </>
+    ) : (
+      "Local rank"
+    ),
+    value: vis ? (
+      <ResultRank facts={facts} i={ownRow(facts)} placeholder="Not ranked">
+        {rankLabel(vis)}
+      </ResultRank>
+    ) : (
+      "—"
+    ),
+  }
+}
 
 export function Overview({ data, report, onOpen, printing = false }: { data: GbpAuditResponse; report: Report; onOpen: (t: TabKey) => void; printing?: boolean }) {
   const facts = data.facts!
@@ -621,7 +651,7 @@ export function Overview({ data, report, onOpen, printing = false }: { data: Gbp
         />
         <StatCard
           compact
-          {...rankStat(vis)}
+          {...rankStat(facts)}
           hint="Where the business ranks on Google Maps for the keyword, searched from its own location. 20+ means it isn't in the top 20."
           tone={vis?.rank != null && vis.rank <= 3 ? "text-green-600 dark:text-green-400" : "text-foreground"}
           caption={vis ? "At the business’s location" : "Ranking check didn't run"}
@@ -986,9 +1016,9 @@ export function RivalGrids({ facts }: { facts: Facts }) {
                 </div>
                 <div className="text-xs text-muted-foreground">
                   #
-                  <Editable path={["visibility", "results", at, "rank"]} value={r.rank} kind="number" required>
+                  <ResultRank facts={facts} i={at}>
                     {r.rank}
-                  </Editable>{" "}
+                  </ResultRank>{" "}
                   at your location
                 </div>
               </div>
@@ -1419,6 +1449,8 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
   const sources = mapsResults(facts).filter((r) => !r.isTarget).slice(0, 3)
   const pathOf = (c: Contender, ci: number, field: keyof CompetitorRow, own: Path): Path | null =>
     c.you ? own : results.indexOf(sources[ci - 1]!) >= 0 ? ["visibility", "results", results.indexOf(sources[ci - 1]!), field] : null
+  /** A column's row in the Maps results: the business's own for its column. */
+  const rowOf = (ci: number) => (ci === 0 ? ownRow(facts) : results.indexOf(sources[ci - 1]!))
   /** A column's key for the figures typed in it. */
   const idOf = (c: Contender) => (c.you ? "you" : (sources[rivals.indexOf(c)]?.cid ?? c.name))
   const rows: {
@@ -1429,10 +1461,12 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
     num?: (c: Contender) => number | null
     /** Editable: the competitor's field, the business's own path, the value, and its kind. */
     edit?: { field: keyof CompetitorRow; own: Path | null; value: (c: Contender) => unknown; kind: "text" | "number" }
+    /** The rank in the Maps results: edited as a move, the others making room. */
+    rank?: boolean
   }[] = [
     {
       label: "Rank here",
-      edit: { field: "rank", own: facts.visibility ? ["visibility", "rank"] : null, value: (c) => c.rank, kind: "number" },
+      rank: true,
       hint: keyword ? `Position on Google Maps for “${keyword}”, searched from your business’s location.` : undefined,
       num: (c) => c.rank,
       best: bestOf(all.map((c) => c.rank), true),
@@ -1541,9 +1575,9 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
                         {c.you ? (
                           <span className="font-medium text-brand">You</span>
                         ) : (
-                          <Editable path={pathOf(c, ci, "rank", []) ?? []} value={c.rank} kind="number" required>
+                          <ResultRank facts={facts} i={rowOf(ci)}>
                             {c.rank !== null ? `#${c.rank} here` : "Competitor"}
-                          </Editable>
+                          </ResultRank>
                         )}
                       </div>
                     </div>
@@ -1566,8 +1600,12 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
                   const path = row.edit && (c.you ? row.edit.own : pathOf(c, ci, row.edit.field, []))
                   return (
                     <td key={c.name} className={`truncate px-3 py-2.5 tabular-nums ${c.you ? "bg-brand/5" : ""} ${lead ? "font-semibold text-green-700 dark:text-green-400" : ""}`}>
-                      {row.edit && path ? (
-                        <Editable path={path} value={row.edit.value(c)} kind={row.edit.kind} required={row.edit.field === "rank" && !c.you}>
+                      {row.rank ? (
+                        <ResultRank facts={facts} i={rowOf(ci)}>
+                          {row.values(c)}
+                        </ResultRank>
+                      ) : row.edit && path ? (
+                        <Editable path={path} value={row.edit.value(c)} kind={row.edit.kind}>
                           {row.values(c)}
                         </Editable>
                       ) : (
@@ -1598,8 +1636,8 @@ export function HeadToHead({ facts, onOpenAll }: { facts: Facts; onOpenAll?: () 
 const TH = "whitespace-nowrap border-b border-border px-2 py-2.5 text-left text-xs font-medium text-muted-foreground first:pl-4 last:pr-4"
 const TD = "px-2 py-2.5 align-middle first:pl-4 last:pr-4"
 
-/** `results`, the full Maps results list the rows come from, makes them editable. */
-function CompetitorTable({ rows, business, results }: { rows: CompetitorRow[]; business: Business; results?: CompetitorRow[] }) {
+/** `results`, the full Maps results list the rows come from (`facts`'), makes them editable. */
+function CompetitorTable({ rows, business, results, facts }: { rows: CompetitorRow[]; business: Business; results?: CompetitorRow[]; facts?: Facts }) {
   const edit = useInlineEdit()
   const pathOf = results && ((r: CompetitorRow): Path => ["visibility", "results", results.indexOf(r)])
   const at = (r: CompetitorRow, field: keyof CompetitorRow): Path => [...(pathOf?.(r) ?? []), field]
@@ -1633,7 +1671,13 @@ function CompetitorTable({ rows, business, results }: { rows: CompetitorRow[]; b
               <tr key={`${r.rank}-${r.title}`} className={r.isTarget ? "bg-brand/5" : "hover:bg-muted/60"}>
                 <td className={TD}>
                   <span className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold" style={{ background: c.bg, color: c.fg }}>
-                    {e(r, "rank", r.rank, "number", true)}
+                    {results && facts ? (
+                      <ResultRank facts={facts} i={results.indexOf(r)}>
+                        {r.rank}
+                      </ResultRank>
+                    ) : (
+                      r.rank
+                    )}
                   </span>
                 </td>
                 <td className={`${TD} max-w-[320px]`}>
@@ -1695,7 +1739,7 @@ export function MapsResults({ facts }: { facts: Facts }) {
   return (
     <Panel title="Google Maps results" hint={vis ? `The top ${rows.length} results for “${vis.keyword}” at the business’s location. Ads are left out.` : undefined} flush>
       {rows.length ? (
-        <CompetitorTable rows={rows} business={facts.business} results={vis?.results} />
+        <CompetitorTable rows={rows} business={facts.business} results={vis?.results} facts={facts} />
       ) : (
         <p className="p-4 text-[13px] text-muted-foreground">No results to show.</p>
       )}
@@ -1738,7 +1782,7 @@ export function Rankings({
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          {...rankStat(vis)}
+          {...rankStat(facts)}
           hint="Searched on Google Maps from the business's own location."
           tone="text-foreground"
           caption="At the business"

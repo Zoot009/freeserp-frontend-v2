@@ -471,6 +471,43 @@ export function age(iso: string, now = Date.now()): string {
 
 // ── You vs your top three (pure: the report draws it) ─────────────────────────
 
+/**
+ * The Maps results at the business with row `i` moved to `rank` and the rows in between shifted a place to make
+ * room, as Google would list them; the business's own rank follows its row. `i` -1 is the business when it isn't
+ * listed; a null rank takes the business out of the results. Throws on a rank that isn't a whole number from 1.
+ */
+export function withResultRank(vis: NonNullable<Facts["visibility"]>, i: number, rank: number | null, business: Business): NonNullable<Facts["visibility"]> {
+  if (rank !== null && !(Number.isInteger(rank) && rank >= 1)) throw new Error("A whole number from 1")
+  const b = business
+  const row: CompetitorRow = vis.results[i] ?? {
+    rank: 0,
+    title: b.name,
+    cid: b.cid,
+    placeId: b.placeId,
+    rating: b.rating,
+    reviewCount: b.reviewCount,
+    category: b.category,
+    domain: b.domain,
+    website: b.website,
+    address: b.address,
+    imageUrl: b.logo ?? b.mainImage,
+    isTarget: true,
+  }
+  if (rank === null && !row.isTarget) throw new Error("A whole number from 1")
+  const from = vis.results[i]?.rank ?? vis.rank
+  const others = vis.results
+    .filter((_, j) => j !== i)
+    .map((r) => {
+      let n = r.rank
+      if (from != null && n > from) n -= 1
+      if (rank != null && n >= rank) n += 1
+      return n === r.rank ? r : { ...r, rank: n }
+    })
+  const results = [...others, ...(rank === null ? [] : [{ ...row, rank }])].sort((a, z) => a.rank - z.rank)
+  const own = results.find((r) => r.isTarget)
+  return { ...vis, results, rank: own ? own.rank : row.isTarget ? null : vis.rank }
+}
+
 /** The organic Maps results at the business's own location, the business itself included, best first. */
 export function mapsResults(facts: Facts): CompetitorRow[] {
   return (facts.visibility?.results ?? []).filter((r, i, all) => all.findIndex((x) => x.rank === r.rank) === i).slice(0, 20)

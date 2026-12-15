@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { bestOf, contenders, findLeaderboardRow, gaps, minutesOf, rivalGrid, withTargetRank, type Facts, type Grid, type GridPoint } from "@/lib/gbp-audit"
+import { bestOf, contenders, findLeaderboardRow, gaps, mapsResults, minutesOf, rivalGrid, withResultRank, withTargetRank, type Business, type Facts, type Grid, type GridPoint } from "@/lib/gbp-audit"
 
 const row = (rank: number, title: string, reviewCount: number, rating: number, isTarget = false) => ({
   rank, title, reviewCount, rating, isTarget, cid: null, placeId: null, category: "Cafe", domain: null, website: null, address: null, imageUrl: null,
@@ -126,5 +126,35 @@ describe("withTargetRank (the team typing the business's rank at a grid point)",
     expect(next.status).toBe("SUCCEEDED")
     expect(next.top).toContainEqual({ rank: 2, title: "You", rating: 4.3, reviewCount: 27, isTarget: true })
     expect(list(next)).toEqual(["1 A", "2 You", "3 B"])
+  })
+})
+
+describe("withResultRank (the team typing a rank in the Maps results at the business)", () => {
+  const vis = facts.visibility!
+  const biz = facts.business as unknown as Business
+  const list = (v: typeof vis) => mapsResults({ ...facts, visibility: v } as Facts).map((r) => `${r.rank} ${r.title}`)
+
+  it("moves a competitor, the others making room, and the business's own rank follows its row", () => {
+    const next = withResultRank(vis, 3, 1, biz)
+    expect(list(next)).toEqual(["1 Capitol", "2 Prairie", "3 Harbor Lane", "4 Third Street", "5 Old Mill"])
+    expect(next.rank).toBe(3)
+  })
+
+  it("moves the business, and takes it out of the results for not ranked", () => {
+    const down = withResultRank(vis, 1, 4, biz)
+    expect(list(down)).toEqual(["1 Prairie", "2 Third Street", "3 Capitol", "4 Harbor Lane", "5 Old Mill"])
+    expect(down.rank).toBe(4)
+    const gone = withResultRank(vis, 1, null, biz)
+    expect(gone.rank).toBeNull()
+    expect(list(gone)).toEqual(["1 Prairie", "2 Third Street", "3 Capitol", "4 Old Mill"])
+  })
+
+  it("adds the business from its profile when it isn't listed, and refuses a rank that isn't a whole number from 1", () => {
+    const gone = withResultRank(vis, 1, null, biz)
+    const back = withResultRank(gone, -1, 2, biz)
+    expect(list(back)).toEqual(["1 Prairie", "2 Harbor Lane", "3 Third Street", "4 Capitol", "5 Old Mill"])
+    expect(back.results.find((r) => r.isTarget)?.title).toBe("Harbor Lane")
+    expect(() => withResultRank(vis, 0, 0, biz)).toThrow()
+    expect(() => withResultRank(vis, 0, null, biz)).toThrow()
   })
 })

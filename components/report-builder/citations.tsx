@@ -149,6 +149,8 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }))
   const cities = opts ? citiesFor(opts, b) : []
+  // Google's city isn't one the directories have: the team picks the nearest (they take only their own cities).
+  const unlisted = opts != null && !f.city && !!b.city && !cityFor(cities, b)
   const short = opts != null && opts.max_cites < COUNT
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -222,7 +224,7 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-muted-foreground">City on the directories</span>
           <select className={`${input} cursor-pointer`} value={f.city} onChange={set("city")} required disabled={!opts}>
-            <option value="">{opts ? `Choose one${b.city ? ` (Google: ${b.city})` : ""}` : "Loading…"}</option>
+            <option value="">{opts ? "Choose a city" : "Loading…"}</option>
             {cities.map((c) => (
               <option key={c.slug} value={c.slug}>
                 {c.name}
@@ -230,6 +232,7 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
               </option>
             ))}
           </select>
+          {unlisted && <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">{b.city} isn&apos;t one of the directories&apos; cities. Pick the nearest one.</span>}
         </label>
         {field("contact_name", { placeholder: "The owner's full name" })}
         {field("email", { type: "email", placeholder: "owner@business.com" })}
