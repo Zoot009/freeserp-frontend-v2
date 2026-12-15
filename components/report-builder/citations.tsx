@@ -40,6 +40,11 @@ function citiesFor(o: Options, b: Business) {
 }
 const cityFor = (cities: Options["cities"], b: Business) =>
   (cities.find((c) => same(c.name, b.city) && same(c.state, b.region)) ?? cities.find((c) => same(c.name, b.city)))?.slug ?? ""
+/**
+ * The city field's choice for a city the directories don't list, typed in: they add it when the business is
+ * published (with its country, so only for a listing that has one). Picked by itself when Google's city isn't listed.
+ */
+const OTHER = "__other"
 
 /** What the listing says that the team doesn't need to check: the map pin, the hours, the type the page shows. */
 function listingExtras(b: Business) {
@@ -54,6 +59,8 @@ const LABELS: Record<string, string> = {
   name: "Business name",
   category: "Category",
   city: "City",
+  country_code: "Country",
+  city_state: "State",
   address: "Street address",
   contact_name: "Owner's name",
   email: "Owner's email",
@@ -113,6 +120,7 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
     website: b.website ?? "",
     description: b.description?.slice(0, 1000) ?? "",
   })
+  const [newCity, setNewCity] = useState(b.city ?? "")
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
 
@@ -121,7 +129,11 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
     api.get<Options>("/api/report-builder/citations/options").then(
       (o) => {
         setOpts(o)
-        setF((cur) => ({ ...cur, category: cur.category || categoryFor(o, b), city: cur.city || cityFor(citiesFor(o, b), b) }))
+        setF((cur) => ({
+          ...cur,
+          category: cur.category || categoryFor(o, b),
+          city: cur.city || cityFor(citiesFor(o, b), b) || (b.city && b.countryCode ? OTHER : ""),
+        }))
       },
       (e) => setOptsError(errorReason(e, "The directories' categories and cities couldn't be loaded.")),
     )
@@ -149,15 +161,14 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
 
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }))
   const cities = opts ? citiesFor(opts, b) : []
-  // Google's city isn't one the directories have: the team picks the nearest (they take only their own cities).
-  const unlisted = opts != null && !f.city && !!b.city && !cityFor(cities, b)
   const short = opts != null && opts.max_cites < COUNT
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError("")
     setSending(true)
     try {
-      const r = await api.post<{ citations: State }>(path, { ...f, ...listingExtras(b) })
+      const city = f.city === OTHER ? { city: newCity.trim(), country_code: b.countryCode ?? undefined, city_state: b.region ?? undefined } : {}
+      const r = await api.post<{ citations: State }>(path, { ...f, ...city, ...listingExtras(b) })
       onOrdered(r.citations)
     } catch (err) {
       setError(errorReason(err, "The order couldn't be sent. Try again."))
@@ -231,8 +242,23 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
                 {c.state ? `, ${c.state}` : ""}
               </option>
             ))}
+            {b.countryCode && <option value={OTHER}>Another city: type it in</option>}
           </select>
-          {unlisted && <span className="mt-1 block text-xs text-amber-600 dark:text-amber-400">{b.city} isn&apos;t one of the directories&apos; cities. Pick the nearest one.</span>}
+          {f.city === OTHER && (
+            <>
+              <input
+                className={`${input} mt-2`}
+                value={newCity}
+                onChange={(e) => setNewCity(e.target.value)}
+                required
+                minLength={2}
+                maxLength={60}
+                placeholder="The city's name"
+                aria-label="City name"
+              />
+              <span className="mt-1 block text-xs text-muted-foreground">Not one of the directories&apos; cities yet: it&apos;s added to them when the business is published.</span>
+            </>
+          )}
         </label>
         {field("contact_name", { placeholder: "The owner's full name" })}
         {field("email", { type: "email", placeholder: "owner@business.com" })}
