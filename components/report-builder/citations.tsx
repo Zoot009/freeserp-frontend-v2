@@ -41,8 +41,8 @@ function citiesFor(o: Options, b: Business) {
 const cityFor = (cities: Options["cities"], b: Business) =>
   (cities.find((c) => same(c.name, b.city) && same(c.state, b.region)) ?? cities.find((c) => same(c.name, b.city)))?.slug ?? ""
 /**
- * The city field's choice for a city the directories don't list, typed in: they add it when the business is
- * published (with its country, so only for a listing that has one). Picked by itself when Google's city isn't listed.
+ * The city field's choice for a city the directories don't list, typed in with its country (and state): they add
+ * it when the business is published. Picked by itself when Google's city isn't listed.
  */
 const OTHER = "__other"
 
@@ -120,7 +120,7 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
     website: b.website ?? "",
     description: b.description?.slice(0, 1000) ?? "",
   })
-  const [newCity, setNewCity] = useState(b.city ?? "")
+  const [newCity, setNewCity] = useState({ name: b.city ?? "", country: b.countryCode ?? "", state: b.region ?? "" })
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
 
@@ -132,7 +132,7 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
         setF((cur) => ({
           ...cur,
           category: cur.category || categoryFor(o, b),
-          city: cur.city || cityFor(citiesFor(o, b), b) || (b.city && b.countryCode ? OTHER : ""),
+          city: cur.city || cityFor(citiesFor(o, b), b) || (b.city ? OTHER : ""),
         }))
       },
       (e) => setOptsError(errorReason(e, "The directories' categories and cities couldn't be loaded.")),
@@ -167,7 +167,8 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
     setError("")
     setSending(true)
     try {
-      const city = f.city === OTHER ? { city: newCity.trim(), country_code: b.countryCode ?? undefined, city_state: b.region ?? undefined } : {}
+      const city =
+        f.city === OTHER ? { city: newCity.name.trim(), country_code: newCity.country.trim().toUpperCase(), city_state: newCity.state.trim() || undefined } : {}
       const r = await api.post<{ citations: State }>(path, { ...f, ...city, ...listingExtras(b) })
       onOrdered(r.citations)
     } catch (err) {
@@ -242,20 +243,41 @@ function CitationOrder({ business: b, state, path, onOrdered }: { business: Busi
                 {c.state ? `, ${c.state}` : ""}
               </option>
             ))}
-            {b.countryCode && <option value={OTHER}>Another city: type it in</option>}
+            <option value={OTHER}>Another city: type it in</option>
           </select>
           {f.city === OTHER && (
             <>
               <input
                 className={`${input} mt-2`}
-                value={newCity}
-                onChange={(e) => setNewCity(e.target.value)}
+                value={newCity.name}
+                onChange={(e) => setNewCity((c) => ({ ...c, name: e.target.value }))}
                 required
                 minLength={2}
                 maxLength={60}
                 placeholder="The city's name"
                 aria-label="City name"
               />
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input
+                  className={input}
+                  value={newCity.country}
+                  onChange={(e) => setNewCity((c) => ({ ...c, country: e.target.value }))}
+                  required
+                  pattern="[A-Za-z]{2}"
+                  maxLength={2}
+                  placeholder="Country code (US)"
+                  aria-label="Country code"
+                  title="Two letters, like US or IN"
+                />
+                <input
+                  className={input}
+                  value={newCity.state}
+                  onChange={(e) => setNewCity((c) => ({ ...c, state: e.target.value }))}
+                  maxLength={60}
+                  placeholder="State (optional)"
+                  aria-label="State"
+                />
+              </div>
               <span className="mt-1 block text-xs text-muted-foreground">Not one of the directories&apos; cities yet: it&apos;s added to them when the business is published.</span>
             </>
           )}
