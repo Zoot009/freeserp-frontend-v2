@@ -182,10 +182,16 @@ export function applyFigures(d: Deliverable, data: any, scores: AdjustedScores):
 
 const clamp100 = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 
+/** Whether a quick SERP check's result is the site's own page. */
+export function isSiteResult(data: any, r: any): boolean {
+  const domain: string = (data?.domain ?? "").toLowerCase()
+  return !!domain && (r?.domain === domain || String(r?.domain ?? "").endsWith(`.${domain}`))
+}
+
 /** The quick SERP check with the site moved to `pos` in the top 10 (0: out of it), the others renumbered around it. */
-function moveSite(data: any, pos: number): any {
+export function moveSite(data: any, pos: number): any {
   const domain: string = (data.domain ?? "").toLowerCase()
-  const isSite = (r: any) => !!domain && (r.domain === domain || String(r.domain ?? "").endsWith(`.${domain}`))
+  const isSite = (r: any) => isSiteResult(data, r)
   const results: any[] = data.results ?? []
   const own = results.find(isSite)
   const others = results.filter((r) => !isSite(r))

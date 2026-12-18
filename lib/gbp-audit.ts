@@ -2,6 +2,8 @@
 // The audit engine lives in the backend (src/modules/gbp-audit: facts.ts and
 // report.ts); these types are copied from it and must change with it.
 
+import { computeMetrics, computeVisibility } from "@/components/maps-tracker/grid"
+
 export type AuditStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED"
 export type AuditStep = "profile" | "reviews" | "rankings" | "details"
 export type CheckStatus = "pass" | "warn" | "fail" | "unknown"
@@ -508,6 +510,84 @@ export function withResultRank(vis: NonNullable<Facts["visibility"]>, i: number,
   return { ...vis, results, rank: own ? own.rank : row.isTarget ? null : vis.rank }
 }
 
+type Visibility = NonNullable<Facts["visibility"]>
+type Listed = { rank: number }
+
+/**
+ * Rank `r` once the business moved from `from` to `to` (null: not listed), as Google's list would have it:
+ * the ones it passed go down a place, the ones below where it was come up one. Past `depth`, out of the list.
+ */
+export function shiftedRank(r: number | null, from: number | null, to: number | null, depth = 20): number | null {
+  if (r === null || from === to) return r
+  let n = r
+  if (from !== null && n > from) n -= 1
+  if (to !== null && n >= to) n += 1
+  return n > depth ? null : n
+}
+
+/** `list` with row `i` moved to `rank` (null: taken out), the others shifted a place to make room or close the gap. */
+function reranked<T extends Listed>(list: T[], i: number, rank: number | null): T[] {
+  const from = list[i]?.rank ?? null
+  const others = list.filter((_, j) => j !== i).map((r) => {
+    const n = shiftedRank(r.rank, from, rank, Infinity)!
+    return n === r.rank ? r : { ...r, rank: n }
+  })
+  return [...others, ...(rank === null || !list[i] ? [] : [{ ...list[i], rank }])].sort((a, z) => a.rank - z.rank)
+}
+
+/** The Maps results at the business without row `i`: the ones below it come up a place, the business's own rank with them. */
+export function withoutResult(vis: Visibility, i: number): Visibility {
+  const results = reranked(vis.results, i, null)
+  const own = results.find((r) => r.isTarget)
+  return { ...vis, results, rank: own ? own.rank : vis.results[i]?.isTarget ? null : vis.rank }
+}
+
+/** A grid point with row `i` of its list moved to `rank` (null: taken out), the others shifted; the business's rank follows its own row. */
+export function withPointRowRank(point: GridPoint, i: number, rank: number | null): GridPoint {
+  const top = reranked(point.top, i, rank)
+  const own = top.find((t) => t.isTarget)
+  return { ...point, status: "SUCCEEDED", top, rank: own ? own.rank : point.top[i]?.isTarget ? null : point.rank }
+}
+
+/**
+ * The grid with its centre point (the business's own pin) as the Maps results there list them: they are one
+ * search, so the pin's rank and its list (the top three competitors, and the business wherever it ranks) are
+ * read from the results.
+ */
+export function withCenterFromResults(grid: Grid, vis: Visibility, business: Pick<Business, "name" | "rating" | "reviewCount">): Grid {
+  const listed = mapsResults({ visibility: vis } as Facts)
+  const rows =
+    vis.rank !== null && !listed.some((r) => r.isTarget)
+      ? [...listed, { rank: vis.rank, title: business.name, rating: business.rating, reviewCount: business.reviewCount, isTarget: true }].sort((a, z) => a.rank - z.rank)
+      : listed
+  let others = 0
+  const top = rows.filter((r) => r.isTarget || others++ < 3).map((r) => ({ rank: r.rank, title: r.title, rating: r.rating, reviewCount: r.reviewCount, isTarget: r.isTarget }))
+  return { ...grid, points: grid.points.map((p) => (p.isCenter ? { ...p, status: "SUCCEEDED" as const, rank: vis.rank, top } : p)) }
+}
+
+/**
+ * What an edit of the grid or of the Maps results saves, with the other kept in step: the results are the
+ * centre point's search. The business moved at its pin moves in the results; any change to the results is
+ * read back into the pin.
+ */
+export function withPinInStep(facts: Facts, section: "grid" | "visibility", next: Grid | Visibility): Partial<Pick<Facts, "grid" | "visibility">> {
+  const b = facts.business
+  if (section === "visibility") {
+    // The business's rank is its own row's (a row marked or unmarked as the business moves it).
+    const sent = next as Visibility
+    const own = sent.results.find((r) => r.isTarget)
+    const vis = { ...sent, rank: own ? own.rank : sent.results.some((r) => r.rank === sent.rank) ? null : sent.rank }
+    return facts.grid ? { visibility: vis, grid: withCenterFromResults(facts.grid, vis, b) } : { visibility: vis }
+  }
+  const grid = next as Grid
+  const vis = facts.visibility
+  const before = facts.grid?.points.find((p) => p.isCenter)
+  const after = grid.points.find((p) => p.isCenter)
+  if (!vis || !after || after.status !== "SUCCEEDED" || after.rank === before?.rank) return { grid }
+  const moved = withResultRank(vis, vis.results.findIndex((r) => r.isTarget), after.rank, b)
+  return { visibility: moved, grid: withCenterFromResults(grid, moved, b) }
+}
+
 /** The organic Maps results at the business's own location, the business itself included, best first. */
 export function mapsResults(facts: Facts): CompetitorRow[] {
   return (facts.visibility?.results ?? []).filter((r, i, all) => all.findIndex((x) => x.rank === r.rank) === i).slice(0, 20)
@@ -628,6 +708,197 @@ export function findLeaderboardRow<T extends LeaderboardRow>(rows: T[], rival: P
  * leaderboard doesn't score failed, and stays out of the counts; a scored point
  * with no rank is a real "not in the top 20".
  */
+/**
+ * A competitor's grid kept in step with the business's: at the business's pin, its rank in the Maps results
+ * there (one search); where the business's grid lists it, that rank; elsewhere the scan's rank, moved a place
+ * if the business has since moved past it. Its numbers are worked out again once any rank moved.
+ */
+export function rivalGridInStep(grid: Grid, leaderboard: { points: { row: number; col: number }[]; rows: LeaderboardRow[] }, row: LeaderboardRow, rival: Pick<CompetitorRow, "rank" | "title">): Grid {
+  const base = rivalGrid(grid, leaderboard.points, row)
+  const scanned = leaderboard.rows.find((r) => r.isTarget)
+  const indexOf = new Map(leaderboard.points.map((p, i) => [`${p.row}:${p.col}`, i]))
+  let moved = false
+  const points = base.points.map((p, n) => {
+    const own = grid.points[n]
+    if (p.status !== "SUCCEEDED" || !own) return p
+    const listed = own.top.find((t) => !t.isTarget && sameName(t.title, rival.title))
+    const i = indexOf.get(`${p.row}:${p.col}`)
+    const from = scanned && i !== undefined ? (scanned.ranks[i] ?? null) : own.rank
+    const rank = own.isCenter ? rival.rank : listed ? listed.rank : shiftedRank(p.rank, from, own.rank, grid.depth)
+    if (rank === p.rank) return p
+    moved = true
+    return { ...p, rank }
+  })
+  return moved ? { ...base, points, metrics: gridMetrics(points) } : base
+}
+
+/** A grid's headline numbers from its points, as the backend works them out (gridScan.gridMetrics). Failed points are left out. */
+export function gridMetrics(points: GridPoint[]): Grid["metrics"] {
+  const scored = points.filter((p) => p.status === "SUCCEEDED")
+  const m = computeMetrics(scored.map((p) => ({ rank: p.rank })))
+  return { arp: m.arp, atrp: m.atrp, solv: m.solv, visibility: computeVisibility(m.atrp), foundPoints: m.foundPoints, scoredPoints: m.scoredPoints, top3Points: scored.filter((p) => p.rank !== null && p.rank <= 3).length }
+}
+
+/**
+ * A position `n` places better (n > 0) or worse (n < 0). Not ranked counts as just past `depth`, so a big enough
+ * improvement brings it in; past `depth` it is not ranked; #1 is as high as it goes.
+ */
+export function shiftPos(p: number | null, n: number, depth: number): number | null {
+  const at = (p ?? depth + 1) - n
+  return at > depth ? null : Math.max(1, at)
+}
+
+/**
+ * The audit with every one of the business's rankings `n` places better or worse: at each grid point (the
+ * businesses there making room), in the Maps results at its pin (kept in step with the pin) and in the
+ * buying-intent searches. The grid's numbers follow; the competitors' grids follow from these.
+ */
+export function withRanksShifted(facts: Facts, n: number): Facts {
+  if (!n) return facts
+  const b = facts.business
+  let out: Facts = { ...facts, commercialRanks: facts.commercialRanks?.map((c) => ({ ...c, rank: shiftPos(c.rank, n, c.depth) })) ?? facts.commercialRanks }
+  if (facts.grid) {
+    const depth = facts.grid.depth
+    const points = facts.grid.points.map((p) => (p.status === "SUCCEEDED" ? withTargetRank(p, shiftPos(p.rank, n, depth), b) : p))
+    out = { ...out, ...withPinInStep(facts, "grid", { ...facts.grid, points, metrics: gridMetrics(points) }) }
+  }
+  // Not moved with the pin (no grid, or its centre's search didn't run): moved by itself.
+  const vis = facts.visibility
+  if (vis && out.visibility === vis) out = { ...out, visibility: withResultRank(vis, vis.results.findIndex((r) => r.isTarget), shiftPos(vis.rank, n, vis.depth), b) }
+  return out
+}
+
+// ── The checks the rankings decide, worked out again for moved rankings (the ranking bar) ──────────────────────
+// A copy of the backend's buildReport (gbp-audit/report.ts) for its three ranking checks, and of how the category
+// scores, the overall score, the findings and the 30-day plan follow from the checks. Keep the two in step.
+const CATEGORY_WEIGHTS: Record<CategoryKey, number> = { citations: 30, profile: 14, reviews: 14, visibility: 11, keywords: 11, website: 9, engagement: 6, content: 5 }
+const STATUS_VALUE = { pass: 1, warn: 0.5, fail: 0 } as const
+const PRIORITY_ORDER: Record<Priority, number> = { high: 0, medium: 1, low: 2 }
+type Outcome = Pick<Check, "status" | "value" | "detail" | "fix">
+const ok = (value: string, detail: string): Outcome => ({ status: "pass", value, detail, fix: null })
+const bad = (status: "warn" | "fail", value: string, detail: string, fix: string): Outcome => ({ status, value, detail, fix })
+
+/** The ranking checks' outcomes for these facts, by check id; null where the check couldn't run (it stays as it was). */
+function rankOutcomes(facts: Facts): Record<string, Outcome | null> {
+  const vis = facts.visibility
+  const grid = facts.grid
+  const gm = grid?.metrics
+  const side = grid ? (grid.spacingMeters * (grid.gridSize - 1)) / 1000 : 0
+  const area = `${side % 1 ? side.toFixed(1) : side} × ${side % 1 ? side.toFixed(1) : side} km area`
+  const intent = facts.commercialRanks
+  const top3 = intent?.filter((r) => r.rank != null && r.rank <= 3) ?? []
+  return {
+    local_rank: !vis
+      ? null
+      : vis.rank != null && vis.rank <= 3
+        ? ok(`#${vis.rank} for “${vis.keyword}”`, "In the local pack when searched from the business’s own location.")
+        : bad(
+            vis.rank != null && vis.rank <= 10 ? "warn" : "fail",
+            vis.rank != null ? `#${vis.rank} for “${vis.keyword}”` : `Not in top ${vis.depth}`,
+            vis.rank != null
+              ? "Ranked on Google Maps, but below the top 3 shown in the local pack."
+              : `Not found in the top ${vis.depth} Maps results, even searching from the business’s own location.`,
+            "Strengthen relevance (categories, description, services) and prominence (reviews, photos), then track it with Google Maps Tracker.",
+          ),
+    grid_coverage:
+      !grid || !gm || !gm.scoredPoints
+        ? null
+        : gm.top3Points / gm.scoredPoints >= 2 / 3
+          ? ok(`Top 3 at ${gm.top3Points} of ${gm.scoredPoints} points`, `In the local pack for “${grid.keyword}” across most of the ${area} around the business.`)
+          : bad(
+              gm.top3Points / gm.scoredPoints >= 1 / 3 ? "warn" : "fail",
+              `Top 3 at ${gm.top3Points} of ${gm.scoredPoints} points`,
+              gm.foundPoints < gm.scoredPoints
+                ? `Not in the top ${grid.depth} at ${gm.scoredPoints - gm.foundPoints} of the grid's points: searchers a short distance away don't see this profile.`
+                : `Visible across the ${area}, but outside the local pack at ${gm.scoredPoints - gm.top3Points} of its points.`,
+              "Build prominence beyond the doorstep: more reviews that mention the area, location pages on the website, and local citations. Then track the wider area with Google Maps Tracker.",
+            ),
+    commercial_rankings: !intent?.length
+      ? null
+      : top3.length * 2 >= intent.length
+        ? ok(`Top 3 for ${top3.length} of ${intent.length}`, `In the local pack for ${top3.map((r) => `“${r.keyword}”`).join(", ")}.`)
+        : bad(
+            intent.some((r) => r.rank != null && r.rank <= 10) ? "warn" : "fail",
+            `Top 3 for ${top3.length} of ${intent.length}`,
+            `Searches from customers ready to buy: ${intent.map((r) => `“${r.keyword}” ${r.rank != null ? `#${r.rank}` : `not in top ${r.depth}`}`).join(", ")}.`,
+            "These searches favour proximity, reviews and relevance: keep reviews coming, name the service and town everywhere, and build local citations.",
+          ),
+  }
+}
+
+/** A category's score from its checks, unrounded; null when none could be checked. */
+function checksScore(checks: Check[], key: CategoryKey): number | null {
+  const known = checks.filter((c) => c.category === key && c.status !== "unknown")
+  const weight = known.reduce((n, c) => n + c.weight, 0)
+  return weight > 0 ? (100 * known.reduce((n, c) => n + c.weight * STATUS_VALUE[c.status as keyof typeof STATUS_VALUE], 0)) / weight : null
+}
+
+/** The overall score from the category scores, unrounded. */
+function overallScore(categories: CategoryScore[]): number | null {
+  const scored = categories.filter((c) => c.score != null)
+  const weight = scored.reduce((n, c) => n + CATEGORY_WEIGHTS[c.key], 0)
+  return weight > 0 ? scored.reduce((n, c) => n + c.score! * CATEGORY_WEIGHTS[c.key], 0) / weight : null
+}
+
+/**
+ * A score for the moved rankings, 0 to 100: the worked-out one again, or a typed one (shown, not what the checks
+ * give: the audit's own edits or the report's "Edit numbers") moved by as much as the worked-out one moved.
+ */
+const follow = (shown: number | null, before: number | null, after: number | null) =>
+  after == null ? shown : Math.max(0, Math.min(100, Math.round(shown != null && before != null && shown !== Math.round(before) ? shown + after - before : after)))
+
+function buildPlan(findings: Check[]): PlanPhase[] {
+  const fixes = (pred: (c: Check) => boolean) => findings.filter(pred).map((c) => c.fix!).filter(Boolean)
+  const essentials = fixes((c) => (c.category === "profile" || c.category === "website") && c.priority !== "low")
+  const trust = fixes(
+    (c) => c.category === "reviews" || c.category === "content" || c.category === "engagement" || ((c.category === "profile" || c.category === "website") && c.priority === "low"),
+  )
+  const reach = fixes((c) => c.category === "visibility" || c.category === "keywords" || c.category === "citations")
+  return [
+    { window: "Days 1–7", title: "Fix the essentials", items: essentials.length ? essentials : ["Profile basics are in place — re-check them after any change of hours, phone or address."] },
+    { window: "Days 8–14", title: "Build trust and content", items: trust.length ? trust : ["Keep replying to every review and add fresh photos each month."] },
+    { window: "Days 15–30", title: "Grow local visibility", items: [...reach, "Track your rankings across the area in Google Maps Tracker, then re-run this audit to measure progress."] },
+  ]
+}
+
+/**
+ * The report for moved rankings (`facts`, withRanksShifted): the checks the rankings decide worked out again (the
+ * team's overrides of them still on top), and the category scores, the profile health score, the findings and the
+ * plan with them. A score the team typed moves by as much as the worked-out one does.
+ */
+export function withRankChecks(report: Report, facts: Facts, edits?: ReportEdits | null): Report {
+  const outcomes = rankOutcomes(facts)
+  const checks = report.checks.map((c) => {
+    const o = outcomes[c.id]
+    return o ? { ...c, ...o, ...edits?.checks?.[c.id] } : c
+  })
+  const categories = report.categories.map((c) => {
+    const before = checksScore(report.checks, c.key)
+    const after = checksScore(checks, c.key)
+    if (before === after) return c
+    const own = checks.filter((x) => x.category === c.key)
+    return {
+      ...c,
+      score: follow(c.score, before, after),
+      passed: own.filter((x) => x.status === "pass").length,
+      warned: own.filter((x) => x.status === "warn").length,
+      failed: own.filter((x) => x.status === "fail").length,
+    }
+  })
+  const findings = checks
+    .filter((c) => c.status === "fail" || c.status === "warn")
+    .sort((a, z) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[z.priority] || (a.status === "fail" ? 0 : 1) - (z.status === "fail" ? 0 : 1) || z.weight - a.weight)
+  return {
+    ...report,
+    checks,
+    categories,
+    score: follow(report.score, overallScore(report.categories), overallScore(categories)),
+    findings,
+    strengths: checks.filter((c) => c.status === "pass" && c.weight >= 2).sort((a, z) => z.weight - a.weight),
+    plan: edits?.plan ?? buildPlan(findings),
+  }
+}
+
 export function rivalGrid(grid: Grid, leaderboardPoints: { row: number; col: number }[], row: LeaderboardRow): Grid {
   const indexOf = new Map(leaderboardPoints.map((p, i) => [`${p.row}:${p.col}`, i]))
   const points = grid.points.map<GridPoint>((p) => {

@@ -2,14 +2,15 @@
 
 import { Component, useEffect, useState, type ReactNode } from "react"
 import Image from "next/image"
-import { CheckCircle2, Loader2, Pencil, RefreshCw, XCircle } from "lucide-react"
+import { CheckCircle2, Loader2, RefreshCw, Undo2, XCircle } from "lucide-react"
 import { applyFigures, figuresOf, type Figure } from "@/lib/report-figures"
+import { editedData, shifted, type EditKey, type ReportEdits } from "@/lib/report-edits"
 import { def, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey } from "@/lib/report-builder"
 import { domainOf } from "@/components/report-builder/runs"
 import { AeoSection, AiPostSection, CitationsSection, DirectionsSection, GbpPlanSection, Pending, Section, SiteAuditSection } from "@/components/report-builder/sections"
 import { DownloadAll, type PostActions } from "@/components/report-builder/post-card"
 import { CitationsBlock } from "@/components/report-builder/citations"
-import { FigureProvider, InlineEditProvider, type Save } from "@/components/gbp-audit/inline-edit"
+import { FigureProvider, InlineEditProvider, type Path, type Save } from "@/components/gbp-audit/inline-edit"
 import {
   AdsSection,
   AiPromptsSection,
@@ -152,6 +153,19 @@ function FigureField({ f, adj, onScore }: { f: Figure; adj?: ScoreAdjust; onScor
   )
 }
 
+/** The team's view, editing: a section's inline edits dropped, back to what its run returned. */
+function ResetEdits({ keys, onReset }: { keys: EditKey[]; onReset: (k: EditKey) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => window.confirm("Undo every change made to this section? It goes back to what the check found.") && keys.forEach(onReset)}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-muted print:hidden"
+    >
+      <Undo2 className="h-3.5 w-3.5" aria-hidden /> Undo changes
+    </button>
+  )
+}
+
 export const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" })
 
 /** The section's place on the page, for the cover's links. */
@@ -174,6 +188,11 @@ export function ReportDocument({
   scores = {},
   onScore,
   gbpSave,
+  edits = {},
+  editing = false,
+  onEdit,
+  onResetEdits,
+  shift = 0,
 }: {
   id: string
   createdAt: string
@@ -200,8 +219,20 @@ export function ReportDocument({
   onScore?: (k: ScoreKey, v: ScoreAdjust | null) => void
   /** The team's view: saves an edit to the Maps audit's data, as on the audit's own page. */
   gbpSave?: Save
+  /** The team's inline edits of the other sections, by run: shown over the runs' data (lib/report-edits.ts). */
+  edits?: ReportEdits
+  /** The team's view, editing: every outlined value in the report changes in place. */
+  editing?: boolean
+  /** Saves an inline edit of a section's run (every run but the Maps audit's, which gbpSave saves), or of the sample posts. */
+  onEdit?: (key: EditKey, path: Path, value: unknown) => Promise<void>
+  /** Puts a section back as its run returned it, without the team's inline edits. */
+  onResetEdits?: (key: EditKey) => void
+  /** The ranking bar: every ranking in the report shown this many places better (or, negative, worse) than its data. */
+  shift?: number
 }) {
-  const [editingGbp, setEditingGbp] = useState(false)
+  // The sample posts with the team's edits.
+  const shownPosts = editedData("posts", posts, edits.posts)
+  const saveTo = (key: EditKey): Save | null => (!editing ? null : key === "gbp" ? (gbpSave ?? null) : onEdit ? (p, v) => onEdit(key, p, v) : null)
   // The PDF's file name: the business and the report, not the app's page title.
   useEffect(() => {
     const before = document.title
@@ -255,31 +286,32 @@ export function ReportDocument({
     const r = runOf(d)
     if (r?.state === "failed") return <FailedNote what="This section couldn't be built." reason={r.error} onRetry={onRetry ? () => onRetry(d) : undefined} />
     if (r?.state !== "done") return <Pending what={r?.state === "waiting" ? "Waiting for the check it builds on" : PENDING_TEXT[def(d).run]} detail="This section fills in by itself." />
-    // The run's data with the numbers the team changed, and what follows from them.
-    const data = applyFigures(d, r.data, scores)
+    const run = def(d).run
+    // The run's data with the team's inline edits, then the numbers they changed, then the ranking bar over both
+    // (a typed score moves as much as the worked-out one), and what follows from each.
+    const data = shifted(run, applyFigures(d, editedData(run, r.data, edits[run]), scores), shift)
+    return (
+      <InlineEditProvider value={saveTo(run)}>
+        {/* Words the team typed over the report's own (a figure, a quote): the audit's edits.text, or the run's. */}
+        <FigureProvider value={data?.edits?.text}>{section(d, data)}</FigureProvider>
+      </InlineEditProvider>
+    )
+  }
+
+  const section = (d: Deliverable, data: any) => {
     switch (d) {
       case "gbpAudit":
         return (
-          <InlineEditProvider value={editingGbp && gbpSave ? gbpSave : null}>
-          <FigureProvider value={data.edits?.text}>
-            <div className="space-y-8">
-              {editingGbp && (
-                <p className="sticky top-2 z-20 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
-                  <b className="font-medium">Editing.</b> Click any outlined value to change it, or double-click a pin on a map for its rank: Enter or clicking away saves, Esc
-                  cancels. The changes are saved to the Maps audit itself.
-                </p>
-              )}
-              <GbpPlanSection data={data} />
-              <div>
-                <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
-                {shared ? <CitationsSection data={data} created={citations} /> : <CitationsBlock reportId={id} data={data} />}
-              </div>
+          <div className="space-y-8">
+            <GbpPlanSection data={data} />
+            <div>
+              <h3 className="mb-3 text-[15px] font-semibold tracking-tight">Free citations we&apos;ve created for you</h3>
+              {shared ? <CitationsSection data={data} created={citations} /> : <CitationsBlock reportId={id} data={data} />}
             </div>
-          </FigureProvider>
-          </InlineEditProvider>
+          </div>
         )
       case "aiPost":
-        return <AiPostSection data={data} posts={posts} actions={postActions} />
+        return <AiPostSection data={data} posts={shownPosts} actions={postActions} postSave={saveTo("posts")} />
       case "directions":
         return <DirectionsSection data={data} />
       case "mapsTracker":
@@ -308,6 +340,20 @@ export function ReportDocument({
       case "keywordScore":
         return <KeywordScoreSection analysis={data} keyword={inputs.kw ?? ""} />
     }
+  }
+
+  /** The section header's buttons: the posts' download, and while editing, undoing the section's edits (not the Maps audit's: saved to the audit). */
+  const headerAction = (d: Deliverable) => {
+    if (runOf(d)?.state !== "done") return undefined
+    const download = d === "aiPost" && postActions && posts.length > 0
+    const undo = editing && onResetEdits ? ([def(d).run, ...(d === "aiPost" ? ["posts" as const] : [])] as EditKey[]).filter((k) => k !== "gbp" && edits[k]?.length) : []
+    if (!download && !undo.length) return undefined
+    return (
+      <>
+        {download && <DownloadAll posts={shownPosts} client={business} />}
+        {undo.length > 0 && <ResetEdits keys={undo} onReset={onResetEdits!} />}
+      </>
+    )
   }
 
   return (
@@ -382,24 +428,12 @@ export function ReportDocument({
           promise={def(d).promise}
           included={!off.includes(d)}
           onToggle={onToggle ? () => onToggle(d) : undefined}
-          action={
-            d === "aiPost" && postActions && posts.length > 0 && runOf(d)?.state === "done" ? (
-              <DownloadAll posts={posts} client={business} />
-            ) : d === "gbpAudit" && gbpSave && runOf(d)?.state === "done" ? (
-              <button
-                type="button"
-                onClick={() => setEditingGbp((v) => !v)}
-                aria-pressed={editingGbp}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors print:hidden ${editingGbp ? "bg-brand text-white hover:bg-brand-deep" : "border border-border bg-card hover:bg-muted"}`}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden /> {editingGbp ? "Done editing" : "Edit data"}
-              </button>
-            ) : undefined
-          }
+          action={headerAction(d)}
         >
           {/* Keyed by the run's state, so trying again starts the section afresh. */}
           <SectionBoundary key={`${d}:${runOf(d)?.state ?? "new"}`} onRetry={onRetry ? () => onRetry(d) : undefined}>
-            {runOf(d)?.state === "done" && <FigureNote figures={figuresOf(d, runOf(d)!.data)} scores={scores} onScore={onScore} />}
+            {/* Not while the ranking bar is moved: the numbers are typed as found, and the bar moves them after. */}
+            {runOf(d)?.state === "done" && !shift && <FigureNote figures={figuresOf(d, editedData(def(d).run, runOf(d)!.data, edits[def(d).run]))} scores={scores} onScore={onScore} />}
             {content(d)}
           </SectionBoundary>
         </Section>
