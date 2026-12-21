@@ -22,6 +22,10 @@ const withLocales = (source, destination) => [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // A self-contained server (.next/standalone) for our own VPS; Vercel ignores it.
+  output: 'standalone',
+  // Slow /api calls relayed to the backend get 120s, as on Vercel; Next's own limit is 30s.
+  experimental: { proxyTimeout: 120_000 },
   images: {
     remotePatterns: [
       {
