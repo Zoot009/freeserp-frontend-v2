@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
-import { useGoogleLogin } from "@react-oauth/google"
+import { GoogleOAuthProvider, useGoogleLogin } from "@react-oauth/google"
 import { Plus, Store, Trash2, X } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
@@ -13,7 +13,21 @@ const BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage"
 const TH = "border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground"
 const TD = "px-3 py-2.5 align-middle"
 
+// The Google Cloud project approved for the Business Profile APIs (Dhanda AI's). Must match the backend's
+// GBPM_GOOGLE_CLIENT_ID; unset = the site-wide client from the layout.
+const GBPM_CLIENT_ID = process.env.NEXT_PUBLIC_GBPM_GOOGLE_CLIENT_ID
+
 export default function GbpManagerPage() {
+  return GBPM_CLIENT_ID ? (
+    <GoogleOAuthProvider clientId={GBPM_CLIENT_ID}>
+      <Manager />
+    </GoogleOAuthProvider>
+  ) : (
+    <Manager />
+  )
+}
+
+function Manager() {
   const { user, loading } = useAuth()
   const [accounts, setAccounts] = useState<GoogleAccount[] | null>(null)
   const [businesses, setBusinesses] = useState<Business[] | null>(null)

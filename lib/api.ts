@@ -96,6 +96,8 @@ export function errorReason(e: unknown, fallback: string): string {
     if (e.status === 402) return "There aren't enough credits for this."
     if (e.status === 429) return "Too many requests at once. Please wait a minute and try again."
     if (e.status === 413) return "This is too large to send in one go."
+    // Business Profile Manager: Google's refusals (not approved yet, API off, Google down) say what to do.
+    if (e.code.startsWith("google_") && e.message) return e.message
     if (e.status >= 500) return "Our server ran into a problem with this. Please try again."
     return e.message || fallback
   }
