@@ -7,6 +7,7 @@ import { Languages, LogOut, Settings, Sparkles, Star, Trash2 } from "lucide-reac
 import { usePathname, useRouter } from "@/i18n/navigation"
 import { routing } from "@/i18n/routing"
 import { useAuth } from "@/lib/auth"
+import { isSupportedLocale, rememberLocale } from "@/lib/locale"
 import { DeleteAccountDialog } from "@/components/dashboard/delete-account-dialog"
 import {
   DropdownMenu,
@@ -150,9 +151,11 @@ export function UserMenu({
                   replacing it with a new locale just rewrites the prefix. */}
               <DropdownMenuRadioGroup
                 value={locale}
-                onValueChange={(next) =>
+                onValueChange={(next) => {
+                  // Remembered, or the next visit falls back to the browser / country language.
+                  if (isSupportedLocale(next)) rememberLocale(next)
                   startTransition(() => router.replace(pathname, { locale: next as typeof locale }))
-                }
+                }}
               >
                 {routing.locales.map((loc) => (
                   <DropdownMenuRadioItem

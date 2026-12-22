@@ -18,6 +18,7 @@ import { CreditBalance } from "@/components/dashboard/credit-balance"
 import { Separator } from "@/components/ui/separator"
 import { DashboardSkeleton } from "@/components/dashboard/shell-skeleton"
 import { UserMenu } from "@/components/dashboard/user-menu"
+import { HeaderLanguage } from "@/components/dashboard/header-language"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -192,6 +193,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <Button variant="outline" size="icon" aria-label="Toggle theme" onClick={() => setTheme(isDark ? "light" : "dark")}>
                 {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
               </Button>
+              <HeaderLanguage />
               {/* The real bell, with the unread count and the panel. This slot
                   used to hold a bare <Bell/> in a Button with no handler — the
                   working component existed but was only mounted by the old
