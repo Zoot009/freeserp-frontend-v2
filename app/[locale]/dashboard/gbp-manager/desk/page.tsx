@@ -2,15 +2,16 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { ArrowLeft, ExternalLink, Inbox, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react"
+import { ArrowLeft, ChevronDown, ExternalLink, Inbox, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { BASE, day } from "@/lib/gbp-manager"
 import { CopyButton } from "@/components/gmb/business-form"
 import { ErrorLine, Loading, Spin, Stars, btn, btnPrimary, card, input, label, textarea } from "@/components/gbp-manager/ui"
 
-// Review desk: clients who haven't given Google access. Their reviews are read every day from the Maps link; the team
-// copies the AI reply to the client and moves each review along: sent to the client, approved by them, posted.
+// Review desk: clients who haven't given Google access. Their reviews and Google posts are read every day from the
+// Maps link. Open a client to see them, 5 at a time; copy the AI reply to the client and move each review along:
+// sent to the client, approved by them, posted.
 
 type Status = "NEW" | "SENT" | "APPROVED" | "POSTED"
 type DeskBusiness = {
@@ -24,7 +25,9 @@ type DeskBusiness = {
   reviewCount: number | null
   checkedAt: string | null
   checkError: string | null
-  todo: number
+  createdAt: string
+  counts: Partial<Record<Status, number>>
+  postCount: number
   checking: boolean
 }
 type DeskReview = {
@@ -40,6 +43,7 @@ type DeskReview = {
   statusAt: string | null
   business: { clientName: string; name: string; city: string | null; mapsUrl: string | null }
 }
+type GooglePost = { publishedAt: string | null; text: string | null; url: string | null; image: string | null; links: { title: string | null; url: string }[] }
 
 const STEPS: { key: Status; label: string }[] = [
   { key: "NEW", label: "To do" },
@@ -47,8 +51,10 @@ const STEPS: { key: Status; label: string }[] = [
   { key: "APPROVED", label: "Approved by client" },
   { key: "POSTED", label: "Posted" },
 ]
+const PAGE = 5
 const WEEK = 7 * 24 * 60 * 60 * 1000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const stepLabel = (s: Status) => STEPS.find((x) => x.key === s)!.label
 
 /** What the client gets on WhatsApp or email: the review, then the reply to approve. */
 function forClient(r: DeskReview, reply: string) {
@@ -66,27 +72,19 @@ function forClient(r: DeskReview, reply: string) {
 export default function ReviewDeskPage() {
   const { user, loading } = useAuth()
   const [businesses, setBusinesses] = useState<DeskBusiness[] | null>(null)
-  const [reviews, setReviews] = useState<DeskReview[] | null>(null)
-  const [counts, setCounts] = useState<Partial<Record<Status, number>>>({})
   const [tab, setTab] = useState<Status>("NEW")
-  const [only, setOnly] = useState("")
+  const [q, setQ] = useState("")
+  const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState("")
 
   const load = useCallback(async () => {
     try {
-      const [b, r] = await Promise.all([
-        api.get<DeskBusiness[]>(`${BASE}/desk`),
-        api.get<{ reviews: DeskReview[]; counts: Partial<Record<Status, number>> }>(`${BASE}/desk-reviews`, { query: { status: tab, businessId: only || undefined } }),
-      ])
-      setBusinesses(b)
-      setReviews(r.reviews)
-      setCounts(r.counts)
+      setBusinesses(await api.get<DeskBusiness[]>(`${BASE}/desk`))
     } catch (e) {
       setError(errorReason(e, "The review desk couldn't be loaded."))
       setBusinesses((b) => b ?? [])
-      setReviews((r) => r ?? [])
     }
-  }, [tab, only])
+  }, [])
 
   useEffect(() => {
     if (user?.inhouse) void load()
@@ -100,6 +98,13 @@ export default function ReviewDeskPage() {
     return () => clearInterval(t)
   }, [busy, load])
 
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const next = new Set(s)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+
   if (loading) return null
   if (!user?.inhouse) {
     return (
@@ -108,6 +113,13 @@ export default function ReviewDeskPage() {
       </div>
     )
   }
+
+  // Clients with the most reviews in the chosen status first, then by name; the search matches either name or the city.
+  const needle = q.trim().toLowerCase()
+  const shown = [...(businesses ?? [])]
+    .sort((a, z) => (z.counts[tab] ?? 0) - (a.counts[tab] ?? 0) || a.clientName.localeCompare(z.clientName))
+    .filter((b) => !needle || `${b.clientName} ${b.name} ${b.city ?? ""}`.toLowerCase().includes(needle))
+  const total = (s: Status) => (businesses ?? []).reduce((n, b) => n + (b.counts[s] ?? 0), 0)
 
   return (
     <div className="page">
@@ -120,8 +132,8 @@ export default function ReviewDeskPage() {
             <Inbox className="h-6 w-6 text-brand" aria-hidden /> Review desk
           </h1>
           <div className="sub">
-            For clients who haven&apos;t given Google access. Add their Google Maps link and their new reviews show up here every day with an AI reply.
-            Copy it to the client, then mark it sent, approved and posted.
+            For clients who haven&apos;t given Google access. Add their Google Maps link: from then on, their new reviews (with an AI reply) and new Google
+            posts are picked up every day. Older ones aren&apos;t shown. Open a client, copy the reply to the client, then mark it sent, approved and posted.
           </div>
         </div>
       </div>
@@ -132,22 +144,7 @@ export default function ReviewDeskPage() {
 
       <AddForm onAdded={load} />
 
-      <section className={card + " mb-4"}>
-        <h2 className="mb-2 text-[15px] font-semibold">Clients</h2>
-        {!businesses ? (
-          <Loading />
-        ) : businesses.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">None yet. Paste a client&apos;s Google Maps link above.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {businesses.map((b) => (
-              <ClientRow key={b.id} b={b} active={only === b.id} onPick={() => setOnly(only === b.id ? "" : b.id)} onChanged={load} onError={setError} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist">
+      <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Review status">
         {STEPS.map((s) => (
           <button
             key={s.key}
@@ -157,27 +154,32 @@ export default function ReviewDeskPage() {
             onClick={() => setTab(s.key)}
             className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${tab === s.key ? "border-brand bg-brand text-white" : "border-border bg-card hover:bg-muted"}`}
           >
-            {s.label} ({counts[s.key] ?? 0})
+            {s.label} ({total(s.key)})
           </button>
         ))}
-        {only && (
-          <button type="button" onClick={() => setOnly("")} className="ml-1 text-xs font-medium text-brand hover:underline">
-            Showing {businesses?.find((b) => b.id === only)?.clientName ?? "one client"} only · show all
-          </button>
+        {(businesses?.length ?? 0) > 5 && (
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients" aria-label="Search clients" className={input + " ml-auto h-8 w-56 text-[13px]"} />
         )}
       </div>
 
-      <div className="space-y-3">
-        {!reviews ? (
+      <section className={card}>
+        <div className="mb-1 flex flex-wrap items-baseline gap-2">
+          <h2 className="text-[15px] font-semibold">Clients{businesses?.length ? ` (${businesses.length})` : ""}</h2>
+          {!!businesses?.length && <span className="text-xs text-muted-foreground">{businesses.filter((b) => b.counts.NEW).length} with reviews to do</span>}
+        </div>
+        {!businesses ? (
           <Loading />
-        ) : reviews.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
-            {tab === "NEW" ? "Nothing to do: no reviews are waiting for a reply." : "No reviews here."}
-          </p>
+        ) : businesses.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">None yet. Add a client above with their Google Maps link.</p>
         ) : (
-          reviews.map((r) => <ReviewCard key={r.id} r={r} onChanged={load} />)
+          <ul className="divide-y divide-border">
+            {shown.map((b) => (
+              <ClientItem key={b.id} b={b} tab={tab} open={open.has(b.id)} onToggle={() => toggle(b.id)} onChanged={load} onError={setError} />
+            ))}
+            {!shown.length && <li className="py-2.5 text-[13px] text-muted-foreground">No client matches “{q}”.</li>}
+          </ul>
         )}
-      </div>
+      </section>
     </div>
   )
 }
@@ -240,7 +242,22 @@ function AddForm({ onAdded }: { onAdded: () => Promise<void> }) {
   )
 }
 
-function ClientRow({ b, active, onPick, onChanged, onError }: { b: DeskBusiness; active: boolean; onPick: () => void; onChanged: () => Promise<void>; onError: (m: string) => void }) {
+function ClientItem({
+  b,
+  tab,
+  open,
+  onToggle,
+  onChanged,
+  onError,
+}: {
+  b: DeskBusiness
+  tab: Status
+  open: boolean
+  onToggle: () => void
+  onChanged: () => Promise<void>
+  onError: (m: string) => void
+}) {
+  const inTab = b.counts[tab] ?? 0
   const check = async () => {
     try {
       await api.post(`${BASE}/desk/${b.id}/check`, {})
@@ -270,57 +287,192 @@ function ClientRow({ b, active, onPick, onChanged, onError }: { b: DeskBusiness;
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[13px]">
-      <span className="inline-flex items-center gap-1">
-        <b className="font-semibold">{b.clientName}</b>
-        <button type="button" onClick={rename} className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Rename ${b.clientName}`}>
-          <Pencil className="h-3.5 w-3.5" aria-hidden />
-        </button>
-      </span>
-      <span className="text-muted-foreground">
-        {b.name}
-        {b.city && ` · ${b.city}`}
-      </span>
-      {b.rating != null && (
-        <span className="text-muted-foreground">
-          ★ {b.rating.toFixed(1)}
-          {b.reviewCount != null && ` (${b.reviewCount})`}
-        </span>
-      )}
-      <button type="button" onClick={onPick} className={`rounded-full px-2 py-0.5 text-xs font-medium ${b.todo ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground"} ${active ? "ring-2 ring-brand" : ""}`}>
-        {b.todo} to do
-      </button>
-      <span className="text-xs text-muted-foreground">
-        {b.checking ? (
-          <span className="inline-flex items-center gap-1">
-            <Spin on /> Reading reviews…
+    <li className="py-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-left hover:text-brand">
+          <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden />
+          <b className="font-semibold">{b.clientName}</b>
+          <span className="truncate text-muted-foreground">
+            {b.name}
+            {b.city && ` · ${b.city}`}
+            {b.rating != null && ` · ★ ${b.rating.toFixed(1)}${b.reviewCount != null ? ` (${b.reviewCount})` : ""}`}
           </span>
-        ) : !b.checkedAt ? (
-          "Not read yet: use Check now"
-        ) : b.checkError ? (
-          <span className="text-red-600 dark:text-red-400">{b.checkError}</span>
-        ) : (
-          `Checked ${day(b.checkedAt)}`
-        )}
-      </span>
-      <span className="ml-auto flex gap-2">
-        {b.mapsUrl && (
-          <a href={b.mapsUrl} target="_blank" rel="noreferrer" className={btn} aria-label={`${b.name} on Google Maps`}>
-            <ExternalLink className="h-4 w-4" aria-hidden />
-          </a>
-        )}
-        <button type="button" className={btn} onClick={check} disabled={b.checking}>
-          <RefreshCw className="h-4 w-4" aria-hidden /> Check now
+          <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${inTab ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground"}`}>
+            {inTab} {stepLabel(tab).toLowerCase()}
+          </span>
         </button>
-        <button type="button" className={btn} onClick={remove} aria-label={`Remove ${b.name}`}>
-          <Trash2 className="h-4 w-4" aria-hidden />
-        </button>
-      </span>
+        <span className="text-xs text-muted-foreground">
+          {b.checking ? (
+            <span className="inline-flex items-center gap-1">
+              <Spin on /> Reading Google…
+            </span>
+          ) : !b.checkedAt ? (
+            "Not read yet: use Check now"
+          ) : b.checkError ? (
+            <span className="text-red-600 dark:text-red-400">{b.checkError}</span>
+          ) : (
+            `Added ${day(b.createdAt)} · checked ${day(b.checkedAt)}`
+          )}
+        </span>
+        <span className="flex gap-1.5">
+          <button type="button" className={btn + " px-2.5"} onClick={rename} aria-label={`Rename ${b.clientName}`}>
+            <Pencil className="h-4 w-4" aria-hidden />
+          </button>
+          {b.mapsUrl && (
+            <a href={b.mapsUrl} target="_blank" rel="noreferrer" className={btn + " px-2.5"} aria-label={`${b.name} on Google Maps`}>
+              <ExternalLink className="h-4 w-4" aria-hidden />
+            </a>
+          )}
+          <button type="button" className={btn} onClick={check} disabled={b.checking}>
+            <RefreshCw className="h-4 w-4" aria-hidden /> Check now
+          </button>
+          <button type="button" className={btn + " px-2.5"} onClick={remove} aria-label={`Remove ${b.clientName}`}>
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </button>
+        </span>
+      </div>
+      {open && <ClientPanel b={b} tab={tab} onChanged={onChanged} />}
     </li>
   )
 }
 
-function ReviewCard({ r, onChanged }: { r: DeskReview; onChanged: () => Promise<void> }) {
+/** One client's reviews in the chosen status, or its Google posts: 5 at a time. */
+function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onChanged: () => Promise<void> }) {
+  const [view, setView] = useState<"reviews" | "posts">("reviews")
+  return (
+    <div className="mb-3 ml-6 rounded-xl border border-border bg-muted/30 p-3">
+      <div className="mb-3 flex gap-1.5" role="tablist" aria-label={`${b.clientName}: reviews or posts`}>
+        {(
+          [
+            ["reviews", `Reviews: ${stepLabel(tab).toLowerCase()} (${b.counts[tab] ?? 0})`],
+            ["posts", `Google posts (${b.postCount})`],
+          ] as const
+        ).map(([key, text]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => setView(key)}
+            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${view === key ? "bg-card shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} />}
+    </div>
+  )
+}
+
+/** A list read 5 at a time from `path` (its items under `key`); read again from the start when `reset` changes. */
+function usePaged<T>(path: string, key: "reviews" | "posts", status: Status | null, reset: string) {
+  const [items, setItems] = useState<T[] | null>(null)
+  const [total, setTotal] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+
+  const fetchPage = useCallback(
+    async (skip: number) => {
+      setBusy(true)
+      setError("")
+      try {
+        const r = await api.get<{ total: number } & Partial<Record<"reviews" | "posts", T[]>>>(path, { query: { status: status ?? undefined, skip, take: PAGE } })
+        const page = r[key] ?? []
+        setItems((old) => (skip ? [...(old ?? []), ...page] : page))
+        setTotal(r.total)
+      } catch (e) {
+        setError(errorReason(e, "This couldn't be loaded."))
+        setItems((old) => old ?? [])
+      } finally {
+        setBusy(false)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `reset` names when to read from the start again
+    [path, key, status, reset],
+  )
+
+  useEffect(() => void fetchPage(0), [fetchPage])
+
+  /** Take one out: it moved to another status. */
+  const drop = (pick: (t: T) => boolean) => {
+    setItems((old) => old?.filter((t) => !pick(t)) ?? old)
+    setTotal((n) => Math.max(0, n - 1))
+  }
+  return { items, total, busy, error, more: () => fetchPage(items?.length ?? 0), drop }
+}
+
+function MoreButton({ shown, total, busy, onClick }: { shown: number; total: number; busy: boolean; onClick: () => void }) {
+  if (shown >= total) return null
+  return (
+    <button type="button" onClick={onClick} disabled={busy} className={btn + " w-full"}>
+      {busy ? <Spin on /> : <ChevronDown className="h-4 w-4" aria-hidden />} Show more ({total - shown} more)
+    </button>
+  )
+}
+
+function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onChanged: () => Promise<void> }) {
+  const list = usePaged<DeskReview>(`${BASE}/desk/${b.id}/reviews`, "reviews", tab, b.checkedAt ?? "")
+  if (!list.items) return <Loading />
+  return (
+    <div className="space-y-3">
+      <ErrorLine>{list.error}</ErrorLine>
+      {list.items.length === 0 ? (
+        <p className="py-2 text-center text-[13px] text-muted-foreground">
+          {tab === "NEW" ? `No new reviews waiting for a reply (since ${day(b.createdAt)}).` : `No reviews ${stepLabel(tab).toLowerCase()}.`}
+        </p>
+      ) : (
+        list.items.map((r) => (
+          <ReviewCard
+            key={r.id}
+            r={r}
+            onMoved={() => {
+              list.drop((x) => x.id === r.id)
+              void onChanged()
+            }}
+          />
+        ))
+      )}
+      <MoreButton shown={list.items.length} total={list.total} busy={list.busy} onClick={() => void list.more()} />
+    </div>
+  )
+}
+
+function PostList({ b }: { b: DeskBusiness }) {
+  const list = usePaged<GooglePost>(`${BASE}/desk/${b.id}/posts`, "posts", null, b.checkedAt ?? "")
+  if (!list.items) return <Loading />
+  return (
+    <div className="space-y-3">
+      <ErrorLine>{list.error}</ErrorLine>
+      {list.items.length === 0 ? (
+        <p className="py-2 text-center text-[13px] text-muted-foreground">{b.checkedAt ? `No new Google posts since ${day(b.createdAt)}.` : "Not read yet."}</p>
+      ) : (
+        list.items.map((p, i) => (
+          <article key={`${p.publishedAt}-${i}`} className={card + " flex gap-3"}>
+            {p.image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-20 w-20 shrink-0 rounded-lg object-cover" />
+            )}
+            <div className="min-w-0 flex-1 text-[13px]">
+              <div className="mb-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                <span>{p.publishedAt ? day(p.publishedAt) : "Date not shown"}</span>
+                {p.url && (
+                  <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden /> On Google
+                  </a>
+                )}
+              </div>
+              {p.text ? <p className="whitespace-pre-line leading-relaxed">{p.text}</p> : <p className="italic text-muted-foreground">A photo with no text.</p>}
+            </div>
+          </article>
+        ))
+      )}
+      <MoreButton shown={list.items.length} total={list.total} busy={list.busy} onClick={() => void list.more()} />
+    </div>
+  )
+}
+
+function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
   const [reply, setReply] = useState(r.reply ?? "")
   const [busy, setBusy] = useState<"" | "draft" | Status>("")
   const [error, setError] = useState("")
@@ -353,7 +505,7 @@ function ReviewCard({ r, onChanged }: { r: DeskReview; onChanged: () => Promise<
     setError("")
     try {
       await api.patch(`${BASE}/desk-reviews/${r.id}`, { status, reply })
-      await onChanged()
+      onMoved()
     } catch (e) {
       setError(errorReason(e, "The status couldn't be changed."))
       setBusy("")
@@ -363,8 +515,6 @@ function ReviewCard({ r, onChanged }: { r: DeskReview; onChanged: () => Promise<
   return (
     <article className={card}>
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
-        <b className="font-semibold">{r.business.clientName}</b>
-        <span className="text-muted-foreground">{r.business.name}</span>
         {r.rating != null && <Stars n={r.rating} />}
         <span className="font-medium">{r.authorName ?? "A Google user"}</span>
         <span className="text-xs text-muted-foreground">{r.postedAt ? day(r.postedAt) : ""}</span>
