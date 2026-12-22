@@ -148,6 +148,7 @@ export const AUDIT: Item[] = [
 export const TEAM: Item[] = [
   { key: "reportBuilder", url: "/dashboard/report-builder", icon: FileStack },
   { key: "chatbotBuilder", url: "/dashboard/chatbot-builder", icon: Bot },
+  { key: "gbpManager", url: "/dashboard/gbp-manager", icon: Store },
   { key: "caseStudies", url: "/dashboard/case-studies", icon: BookOpenCheck },
 ]
 
