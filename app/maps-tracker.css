@@ -390,6 +390,8 @@
   .fs-app .mt-rbar, .fs-app .mt-rbar-kws { display: none; }
   .fs-app .mt-sheet { padding: 0; max-width: none; }
   .fs-app .mt-report { background: #fff; }
+  /* The selection ring is a screen affordance; on paper it reads as data. */
+  .fs-app .mt-pin--open { box-shadow: 0 2px 6px rgba(11,13,18,.20); }
 }
 
 /* ── Report body (ScanReport), used by the report page ──────────────────── */

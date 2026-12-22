@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react"
 import { api, ApiError } from "@/lib/api"
 import { Icon } from "@/components/dashboard/icons"
+import { EditButton, Editable, InlineEditProvider, setIn, type Save } from "@/components/gbp-audit/inline-edit"
 import { formatDistance, rankColor, SCAN_DEPTH, type DistanceUnit } from "./grid"
 import type { PointDetail } from "./types"
+import type { PointEdit } from "./scan-edits"
 
 const MATCH_LABEL: Record<string, string> = {
   PLACE_ID: "Place ID",
@@ -21,6 +23,10 @@ const MATCH_LABEL: Record<string, string> = {
  * inserting it again would list it twice. Marking the row that is already
  * there is also what makes the header rank and the list position incapable of
  * disagreeing.
+ *
+ * While the team edits (`onPoint`), the whole list shows and every listing can
+ * be changed: its place moves it (the others making room), the x takes it out,
+ * and the business's own rank moves it the same way.
  */
 export function PointDrawer({
   scanId,
@@ -28,19 +34,25 @@ export function PointDrawer({
   keyword,
   unit,
   onClose,
+  onPoint,
+  version = 0,
 }: {
   scanId: string
   pointId: string
   keyword: string
   unit: DistanceUnit
   onClose: () => void
+  onPoint?: (pointId: string, body: PointEdit) => Promise<PointDetail>
+  /** Moves on after each edit: the list is read again. */
+  version?: number
 }) {
   const [point, setPoint] = useState<PointDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    setPoint(null)
+    // The same point read again after an edit stays on screen until the answer is in.
+    setPoint((p) => (p?.id === pointId ? p : null))
     setError(null)
     api
       .get<{ point: PointDetail }>(`/api/maps-tracker/scans/${scanId}/points/${pointId}`)
@@ -53,13 +65,32 @@ export function PointDrawer({
     return () => {
       cancelled = true
     }
-  }, [scanId, pointId])
+  }, [scanId, pointId, version])
 
   const results = point?.topResults ?? []
   // Enough of the pack to see where the business sits, without making the
-  // reader scroll a full twenty every time they check a green point.
-  const shown = point?.rank != null ? Math.max(8, Math.min(SCAN_DEPTH, point.rank + 2)) : 8
+  // reader scroll a full twenty every time they check a green point. All of
+  // it while editing.
+  const shown = onPoint ? results.length : point?.rank != null ? Math.max(8, Math.min(SCAN_DEPTH, point.rank + 2)) : 8
   const hidden = Math.max(0, results.length - shown)
+
+  // ["rank"] the business's own; ["move", i] listing i to a place (null: out); ["row", i, field] a field; ["add"] a new one.
+  const save: Save | null =
+    onPoint && point
+      ? async (path, value) => {
+          const [head, i, field] = path as [string, number, string]
+          const body: PointEdit =
+            head === "rank"
+              ? { rank: value as number | null }
+              : head === "move"
+                ? { at: results[i]!.rankAbsolute, rank: value as number | null }
+                : head === "add"
+                  ? { item: value as NonNullable<PointDetail["topResults"]>[number], rank: (value as { rankAbsolute: number }).rankAbsolute }
+                  : { topResults: setIn(results, [i, field], value) as typeof results }
+          setPoint(await onPoint(point.id, body))
+        }
+      : null
+  const next = Math.min(SCAN_DEPTH, (results.at(-1)?.rankAbsolute ?? 0) + 1)
 
   return (
     <>
@@ -80,7 +111,7 @@ export function PointDrawer({
         {!point && !error && <div className="tiny muted" style={{ padding: 20 }}>Loading…</div>}
 
         {point && (
-          <>
+          <InlineEditProvider value={save}>
             <div className="mt-drawer-facts">
               <div>
                 <div className="mt-drawer-k">YOUR RANK</div>
@@ -91,7 +122,9 @@ export function PointDrawer({
                     color: point.rank != null ? rankColor(point.rank, "SUCCEEDED").bg : "var(--text-mute)",
                   }}
                 >
-                  {point.rank != null ? `#${point.rank}` : "Not found"}
+                  <Editable path={["rank"]} value={point.rank} kind="number" placeholder="Not found">
+                    {point.rank != null ? `#${point.rank}` : "Not found"}
+                  </Editable>
                 </div>
               </div>
               <div>
@@ -119,28 +152,40 @@ export function PointDrawer({
                 <div className="tiny muted" style={{ padding: 10 }}>No results were captured at this point.</div>
               ) : (
                 <>
-                  {results.slice(0, shown).map((r) => {
+                  {results.slice(0, shown).map((r, i) => {
                     const you = point.rank != null && r.rankAbsolute === point.rank
                     const c = rankColor(r.rankAbsolute, "SUCCEEDED")
                     return (
-                      <div className={"mt-packrow" + (you ? " you" : "")} key={r.rankAbsolute}>
+                      <div className={"mt-packrow" + (you ? " you" : "")} key={i}>
                         <span
                           className="mt-pos"
                           style={r.rankAbsolute <= 3 ? { background: c.bg, color: c.fg } : undefined}
                         >
-                          {r.rankAbsolute}
+                          {r.isAd ? r.rankAbsolute : <Editable path={["move", i]} value={r.rankAbsolute} kind="number">{r.rankAbsolute}</Editable>}
                         </span>
-                        <div style={{ minWidth: 0 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontSize: 13, fontWeight: you ? 600 : 500, lineHeight: 1.3 }}>
-                            {r.title}
+                            <Editable path={["row", i, "title"]} value={r.title} required>{r.title}</Editable>
                             {you && <span className="tiny" style={{ color: "var(--brand)" }}> You</span>}
                             {r.isAd && <span className="chip outline" style={{ marginLeft: 6, fontSize: 10 }}>Ad</span>}
                           </div>
                           <div className="tiny muted">
-                            {r.category ?? "—"}
-                            {r.rating != null && ` · ${r.rating} ★ (${r.ratingCount ?? 0})`}
+                            {save ? (
+                              <>
+                                <Editable path={["row", i, "category"]} value={r.category} placeholder="Category">{r.category}</Editable>
+                                {" · "}
+                                <Editable path={["row", i, "rating"]} value={r.rating} kind="number" placeholder="Rating">{r.rating}</Editable> ★ (
+                                <Editable path={["row", i, "ratingCount"]} value={r.ratingCount} kind="number" placeholder="Reviews">{r.ratingCount}</Editable>)
+                              </>
+                            ) : (
+                              <>
+                                {r.category ?? "—"}
+                                {r.rating != null && ` · ${r.rating} ★ (${r.ratingCount ?? 0})`}
+                              </>
+                            )}
                           </div>
                         </div>
+                        {!r.isAd && <EditButton path={["move", i]} next={() => null} remove label={you ? "Take the business out of this list" : "Take out of this list"} />}
                       </div>
                     )
                   })}
@@ -152,8 +197,11 @@ export function PointDrawer({
                   )}
                 </>
               )}
+              <div style={{ padding: "10px 8px 0" }}>
+                <EditButton path={["add"]} next={() => ({ title: "New business", rankAbsolute: next })} label="Add a business" />
+              </div>
             </div>
-          </>
+          </InlineEditProvider>
         )}
       </aside>
     </>

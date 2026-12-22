@@ -109,6 +109,14 @@ export interface Scan {
   aiAnalysisRequested: boolean
   /** Set when the owner has shared the report by link (owner's view only). */
   shareToken?: string | null
+  /**
+   * The in-house team's edits that aren't stored data: figures as typed, by
+   * the key <Figure> gives each (scan-edits.ts). `location` already carries
+   * the business's details as they typed them.
+   */
+  reportEdits?: { text?: Record<string, string>; shift?: number } | null
+  /** Set once the team has edited the scan; what it returned can be put back. */
+  editedAt?: string | null
   keywords: ScanKeyword[]
   aiReport: AiReport | null
   errorMessage: string | null

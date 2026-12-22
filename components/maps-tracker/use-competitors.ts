@@ -12,19 +12,22 @@ import type { CompetitorLeaderboard } from "./types"
  * flipping between tabs shouldn't re-ask, and non-fatal on failure: the rest
  * of the results are still worth reading without it.
  */
-export function useCompetitors(scanId: string | null, keywordId: string | null, enabled: boolean) {
-  // Kept with the key it answers, so switching keyword can never show the
-  // last keyword's list for a render.
-  const [result, setResult] = useState<{ key: string; data: CompetitorLeaderboard } | null>(null)
+export function useCompetitors(scanId: string | null, keywordId: string | null, enabled: boolean, version = 0) {
+  // Kept with the keyword it answers, so switching keyword can never show the
+  // last keyword's list for a render. `version` moves on after each of the
+  // team's edits: the list is asked for again, the one before it staying on
+  // screen until the answer is in.
+  const [result, setResult] = useState<{ base: string; key: string; data: CompetitorLeaderboard } | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
   const cache = useRef(new Map<string, CompetitorLeaderboard>())
-  const key = enabled && scanId && keywordId ? `${scanId}:${keywordId}` : null
+  const base = enabled && scanId && keywordId ? `${scanId}:${keywordId}` : null
+  const key = base && `${base}:${version}`
 
   useEffect(() => {
-    if (!key) return
+    if (!key || !base) return
     const hit = cache.current.get(key)
     if (hit) {
-      setResult({ key, data: hit })
+      setResult({ base, key, data: hit })
       return
     }
     let cancelled = false
@@ -32,7 +35,7 @@ export function useCompetitors(scanId: string | null, keywordId: string | null, 
       .get<CompetitorLeaderboard>(`/api/maps-tracker/scans/${scanId}/keywords/${keywordId}/competitors`)
       .then((data) => {
         cache.current.set(key, data)
-        if (!cancelled) setResult({ key, data })
+        if (!cancelled) setResult({ base, key, data })
       })
       .catch(() => {
         // Non-fatal — the results still render without the leaderboard.
@@ -41,9 +44,9 @@ export function useCompetitors(scanId: string | null, keywordId: string | null, 
     return () => {
       cancelled = true
     }
-  }, [key, scanId, keywordId])
+  }, [key, base, scanId, keywordId])
 
-  const leaderboard = key && result?.key === key ? result.data : null
+  const leaderboard = base && result?.base === base ? result.data : null
   // Derived rather than a flag set inside the effect: on the render the results
   // first arrived in, that flag was still false, and the list read "no
   // leaderboard, not loading" as a failure — a flash of "Couldn't load".

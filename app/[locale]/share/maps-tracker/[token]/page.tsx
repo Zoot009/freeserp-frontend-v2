@@ -17,6 +17,7 @@ import { ScanReport } from "@/components/maps-tracker/scan-report"
 import { KeywordChips } from "@/components/maps-tracker/keyword-chips"
 import { useCompetitors } from "@/components/maps-tracker/use-competitors"
 import type { Scan } from "@/components/maps-tracker/types"
+import { Figure, FigureProvider } from "@/components/gbp-audit/inline-edit"
 
 export default function SharedMapsTrackerPage() {
   const token = String(useParams().token ?? "")
@@ -55,6 +56,8 @@ export default function SharedMapsTrackerPage() {
   if (!keyword) return message("This scan has no keywords to report on.")
 
   return (
+    // The figures as the team typed them, where they did.
+    <FigureProvider value={scan.reportEdits?.text ?? null}>
     <div className="fs-app">
       <div className="mt-page mt-report">
         <div className="mt-sheet">
@@ -64,7 +67,7 @@ export default function SharedMapsTrackerPage() {
               <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>FreeSERP</span>
             </div>
             <div className="tiny muted tabular">
-              {new Date(scan.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).toUpperCase()}
+              <Figure k="date" text={new Date(scan.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).toUpperCase()} />
             </div>
           </div>
 
@@ -77,7 +80,7 @@ export default function SharedMapsTrackerPage() {
           <ScanReport scan={scan} keyword={keyword} leaderboard={leaderboard} leaderboardLoading={loading} scanPath={scanPath} />
 
           <div className="tiny muted" style={{ marginTop: 40, paddingTop: 18, borderTop: "1px solid var(--border)" }}>
-            Prepared by FreeSERP · every figure measured from the {keyword.scoredPoints} searches above
+            <Figure k={`${keyword.id}:footer`} text={`Prepared by FreeSERP · every figure measured from the ${keyword.scoredPoints} searches above`} />
           </div>
 
           <div className="row print:hidden" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginTop: 24 }}>
@@ -89,5 +92,6 @@ export default function SharedMapsTrackerPage() {
         </div>
       </div>
     </div>
+    </FigureProvider>
   )
 }

@@ -2,6 +2,7 @@
 
 import { BarChart3, Info, Sparkles } from "lucide-react"
 import { Hint } from "@/components/dashboard/widget"
+import { EditButton, Editable, useInlineEdit, without, type Path } from "@/components/gbp-audit/inline-edit"
 import type { AiReportContent, Scan } from "./types"
 
 /** Signal-strength bars, so confidence reads at a glance rather than as one more grey pill. */
@@ -12,6 +13,11 @@ const CONFIDENCE: Record<AiReportContent["confidence"], { label: string; bars: n
 }
 
 const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase()
+const LEVELS = { options: ["HIGH", "MEDIUM", "LOW"] } as const
+/** Where a value of the analysis is saved while the team edits (scan-edits.ts). */
+const ai = (...path: Path): Path => ["ai", ...path]
+/** The analysis keeps text, never null: a cleared field is saved empty. */
+const text = (v: unknown) => v ?? ""
 
 /**
  * "What this means" — the generated read of the scan.
@@ -25,8 +31,12 @@ const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase()
  * recommendation's evidence used to live in native title tooltips, and the
  * strengths and weaknesses weren't rendered at all — generated, paid for,
  * and unseen.
+ *
+ * While the team edits, every part of it can be changed in place, the lists
+ * added to and taken from; the parts left empty show so they can be filled.
  */
 export function AiAnalysis({ scan }: { scan: Scan }) {
+  const editing = useInlineEdit() != null
   if (!scan.aiAnalysisRequested) return null
   const report = scan.aiReport
 
@@ -80,53 +90,89 @@ export function AiAnalysis({ scan }: { scan: Scan }) {
         </Hint>
       </div>
 
-      {/* A low-confidence read says why up front, not only on hover. */}
-      {c.confidence === "LOW" && c.confidenceReason && (
+      {/* A low-confidence read says why up front, not only on hover. While
+          editing, the confidence and its reason are here to change. */}
+      {editing ? (
         <div className="mt-ai-caveat">
           <Info size={14} aria-hidden />
-          <span>{c.confidenceReason}</span>
+          <span>
+            <Editable path={ai("confidence")} value={c.confidence} kind={LEVELS}>{conf.label}</Editable>
+            {": "}
+            <Editable path={ai("confidenceReason")} value={c.confidenceReason} kind="long" merge={text} placeholder="Why">{c.confidenceReason}</Editable>
+          </span>
         </div>
+      ) : (
+        c.confidence === "LOW" &&
+        c.confidenceReason && (
+          <div className="mt-ai-caveat">
+            <Info size={14} aria-hidden />
+            <span>{c.confidenceReason}</span>
+          </div>
+        )
       )}
 
-      <p className="mt-ai-lead">{c.summary}</p>
+      <p className="mt-ai-lead">
+        <Editable path={ai("summary")} value={c.summary} kind="long" block required>{c.summary}</Editable>
+      </p>
 
-      {c.visibilityShape && (
+      {(c.visibilityShape || editing) && (
         <div className="mt-ai-shape">
           <span className="mt-ai-k">Visibility pattern</span>
-          <p>{c.visibilityShape}</p>
+          <p>
+            <Editable path={ai("visibilityShape")} value={c.visibilityShape} kind="long" merge={text} block>{c.visibilityShape}</Editable>
+          </p>
         </div>
       )}
 
-      {(c.strengths.length > 0 || c.weaknesses.length > 0) && (
+      {(c.strengths.length > 0 || c.weaknesses.length > 0 || editing) && (
         <div className="mt-ai-findings">
-          <Findings title="Working for you" tone="pos" items={c.strengths} />
-          <Findings title="Holding you back" tone="neg" items={c.weaknesses} />
+          <Findings title="Working for you" tone="pos" items={c.strengths} path={ai("strengths")} editing={editing} />
+          <Findings title="Holding you back" tone="neg" items={c.weaknesses} path={ai("weaknesses")} editing={editing} />
         </div>
       )}
 
-      {recs.length > 0 && (
+      {(recs.length > 0 || editing) && (
         <>
           <h4 className="mt-ai-k mt-ai-recs-k">What to do next</h4>
           <ol className="mt-recs">
             {recs.map((r, i) => (
               <li key={i} className={`mt-rec mt-rec--${r.priority.toLowerCase()}`}>
                 <div className="mt-rec-meta">
-                  <span className="mt-rec-prio">{sentence(r.priority)} priority</span>
-                  <span className="mt-rec-effort">{sentence(r.effort)} effort</span>
+                  <span className="mt-rec-prio">
+                    <Editable path={ai("recommendations", i, "priority")} value={r.priority} kind={LEVELS}>{sentence(r.priority)}</Editable> priority
+                  </span>
+                  <span className="mt-rec-effort">
+                    <Editable path={ai("recommendations", i, "effort")} value={r.effort} kind={LEVELS}>{sentence(r.effort)}</Editable> effort
+                  </span>
+                  <EditButton path={ai("recommendations")} next={() => without(c.recommendations, i)} remove label="Remove this step" />
                 </div>
-                <div className="t">{r.title}</div>
-                <div className="d">{r.detail}</div>
+                <div className="t">
+                  <Editable path={ai("recommendations", i, "title")} value={r.title} required>{r.title}</Editable>
+                </div>
+                <div className="d">
+                  <Editable path={ai("recommendations", i, "detail")} value={r.detail} kind="long" merge={text} block>{r.detail}</Editable>
+                </div>
                 {/* What the recommendation rests on — the most convincing line on
                     the card, so it's printed, pinned to the card's foot. */}
-                {r.evidence && (
+                {(r.evidence || editing) && (
                   <div className="mt-rec-ev">
                     <BarChart3 size={13} aria-hidden />
-                    <span>{r.evidence}</span>
+                    <Editable path={ai("recommendations", i, "evidence")} value={r.evidence} kind="long" merge={text} placeholder="What it rests on">
+                      <span>{r.evidence}</span>
+                    </Editable>
                   </div>
                 )}
               </li>
             ))}
           </ol>
+          {/* Three are shown: a fourth would be saved and never seen. */}
+          {recs.length < 3 && (
+            <EditButton
+              path={ai("recommendations")}
+              next={() => [...c.recommendations, { title: "New step", detail: "", priority: "MEDIUM", effort: "MEDIUM", evidence: "" }]}
+              label="Add a step"
+            />
+          )}
         </>
       )}
     </div>
@@ -137,23 +183,36 @@ function Findings({
   title,
   tone,
   items,
+  path,
+  editing,
 }: {
   title: string
   tone: "pos" | "neg"
   items: AiReportContent["strengths"]
+  path: Path
+  editing: boolean
 }) {
-  if (items.length === 0) return null
+  if (items.length === 0 && !editing) return null
   return (
     <div className={`mt-ai-find mt-ai-find--${tone}`}>
       <span className="mt-ai-k">{title}</span>
       <ul>
         {items.map((s, i) => (
           <li key={i}>
-            <b>{s.title}</b>
-            {s.detail && <span> — {s.detail}</span>}
+            <b>
+              <Editable path={[...path, i, "title"]} value={s.title} required>{s.title}</Editable>
+            </b>
+            {(s.detail || editing) && (
+              <span>
+                {" — "}
+                <Editable path={[...path, i, "detail"]} value={s.detail} kind="long" merge={text}>{s.detail}</Editable>
+              </span>
+            )}
+            <EditButton path={path} next={() => without(items, i)} remove label="Remove" />
           </li>
         ))}
       </ul>
+      <EditButton path={path} next={() => [...items, { title: "New point", detail: "" }]} label="Add" />
     </div>
   )
 }
