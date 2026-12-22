@@ -13,6 +13,7 @@ import { StatCard } from "@/components/dashboard/stat-card"
 import { PostCard, type PostActions } from "@/components/report-builder/post-card"
 import { SafeMap } from "@/components/maps-tracker/safe-map"
 import { Pitch, listOf } from "@/components/report-builder/tool-sections"
+import { EditButton, Editable, InlineEditProvider, without, type Save } from "@/components/gbp-audit/inline-edit"
 
 // The client report's sections, one per deliverable. Each takes the finished
 // run it reads (a Maps audit, a site audit, an AEO audit) and says, in the
@@ -127,11 +128,11 @@ export function GbpPlanSection({ data }: { data: GbpAuditResponse }) {
     content: <p>We can add fresh, relevant photos to your profile regularly, so it looks active and trustworthy to customers and to Google.</p>,
     visibility: <p>We will work on your profile&apos;s relevance and prominence, so it shows in the Map Pack for more of the searches around your business.</p>,
   }
-  const notes = Object.fromEntries(Object.entries(copy).flatMap(([k, v]) => (v ? [[k, <Pitch>{v}</Pitch>]] : [])))
+  const notes = Object.fromEntries(Object.entries(copy).flatMap(([k, v]) => (v ? [[k, <Pitch k={`gbp.${k}`}>{v}</Pitch>]] : [])))
   return (
     <div className="space-y-5">
       <ReportHero data={data} />
-      <Pitch>
+      <Pitch k="gbp.health">
         <p>
           This is the current health status of your Google Business Profile. Please review the issues listed below to understand what is affecting your profile&apos;s overall health and
           performance.
@@ -159,7 +160,7 @@ function MapsCompetitors({ data }: { data: GbpAuditResponse }) {
       <RivalGrids facts={facts} />
       <HeadToHead facts={facts} />
       <MapsResults facts={facts} />
-      <Pitch>
+      <Pitch k="gbp.competitors">
         <p>
           These are the businesses you compete with on Google Maps{keyword ? <> for <b>{keyword}</b></> : null}, and where each of them ranks. The work below is how we move your profile
           above them, across your whole area.
@@ -171,22 +172,25 @@ function MapsCompetitors({ data }: { data: GbpAuditResponse }) {
 
 // ── 3. AI Google Posts ───────────────────────────────────────────────────────
 
-export function AiPostSection({ data, posts, actions }: { data: GbpAuditResponse; posts: GbpPost[]; actions?: PostActions }) {
+/** `postSave`: the team editing, the save for the posts' words (the report's "posts" edits). */
+export function AiPostSection({ data, posts, actions, postSave = null }: { data: GbpAuditResponse; posts: GbpPost[]; actions?: PostActions; postSave?: Save | null }) {
   const b = data.facts!.business
   return (
     <div className="space-y-5">
-      <Pitch>
+      <Pitch k="aiPost">
         <p>
           We have created {posts.length === 1 ? "a sample post" : "three sample posts"} for your Google Business Profile. We will create and publish posts like{" "}
           {posts.length === 1 ? "this" : "these"} on a <b>daily basis</b>: offers, recent jobs, news and tips, each with your logo, a photo and a button.
         </p>
       </Pitch>
       {posts.length ? (
-        <div className={`grid gap-4 ${posts.length === 1 ? "max-w-md" : "md:grid-cols-2 xl:grid-cols-3 print:grid-cols-3 print:gap-2.5"}`}>
-          {posts.map((post, i) => (
-            <PostCard key={post.id ?? i} post={post} index={i} business={b} actions={actions} />
-          ))}
-        </div>
+        <InlineEditProvider value={postSave}>
+          <div className={`grid gap-4 ${posts.length === 1 ? "max-w-md" : "md:grid-cols-2 xl:grid-cols-3 print:grid-cols-3 print:gap-2.5"}`}>
+            {posts.map((post, i) => (
+              <PostCard key={post.id ?? i} post={post} index={i} business={b} actions={actions} />
+            ))}
+          </div>
+        </InlineEditProvider>
       ) : (
         <div className={`${card} flex flex-wrap items-center justify-between gap-3 p-4 text-[13px] text-muted-foreground`}>
           {!actions ? "The sample posts aren't ready yet." : actions.busy ? "Writing the posts…" : "The posts couldn't be written just now."}
@@ -246,15 +250,20 @@ export function DirectionsSection({ data }: { data: GbpAuditResponse }) {
   const facts = data.facts!
   const b = facts.business
   const destination = b.address ?? b.name
-  const rivals = useMemo(
-    () =>
-      (facts.competitorProfiles?.length ? facts.competitorProfiles : (facts.visibility?.results ?? []).filter((r) => !r.isTarget).slice(0, 3)).map((r) => ({
-        title: r.title,
-        address: ("address" in r ? r.address : null) ?? r.title,
-        pos: "lat" in r && r.lat != null && r.lng != null ? { lat: r.lat, lng: r.lng } : null,
-      })),
-    [facts],
-  )
+  const rivals = useMemo(() => {
+    const results = facts.visibility?.results ?? []
+    // Where each one is read from in the audit, for the team's edits.
+    const from = facts.competitorProfiles?.length
+      ? facts.competitorProfiles.map((r, i) => ({ r, at: ["competitorProfiles", i] }))
+      : results.filter((r) => !r.isTarget).slice(0, 3).map((r) => ({ r, at: ["visibility", "results", results.indexOf(r)] }))
+    return from.map(({ r, at }) => ({
+      at,
+      saved: "address" in r ? (r.address ?? null) : null,
+      title: r.title,
+      address: ("address" in r ? r.address : null) ?? r.title,
+      pos: "lat" in r && r.lat != null && r.lng != null ? { lat: r.lat, lng: r.lng } : null,
+    }))
+  }, [facts])
   const here = b.latitude != null && b.longitude != null ? { lat: b.latitude, lng: b.longitude } : null
   const pins = rivals.flatMap((r) => (r.pos ? [r.pos] : []))
   return (
@@ -290,8 +299,18 @@ export function DirectionsSection({ data }: { data: GbpAuditResponse }) {
             <span className="flex min-w-0 items-center gap-2">
               <Navigation className="h-4 w-4 shrink-0 text-brand" aria-hidden />
               <span className="min-w-0">
-                From <b className="font-medium">{r.title}</b> to <b className="font-medium">{b.name}</b>
-                <span className="block truncate text-xs text-muted-foreground">{r.address}</span>
+                From{" "}
+                <b className="font-medium">
+                  <Editable path={[...r.at, "title"]} value={r.title} required>
+                    {r.title}
+                  </Editable>
+                </b>{" "}
+                to <b className="font-medium">{b.name}</b>
+                <span className="block truncate text-xs text-muted-foreground">
+                  <Editable path={[...r.at, "address"]} value={r.saved}>
+                    {r.address}
+                  </Editable>
+                </span>
               </span>
             </span>
             <a href={directionsUrl(r.address, destination)} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1 font-medium text-brand hover:underline">
@@ -301,7 +320,7 @@ export function DirectionsSection({ data }: { data: GbpAuditResponse }) {
         ))}
         {rivals.length === 0 && <p className="px-4 py-3 text-[13px] text-muted-foreground">No competitors were found around the business.</p>}
       </div>
-      <Pitch>
+      <Pitch k="directions">
         <p>
           We will implement a safe competitor-outranking strategy for your business. This strategy focuses on strengthening your business&apos;s online presence by highlighting your unique
           services, customer satisfaction and competitive advantages.
@@ -333,6 +352,9 @@ const LISTED = 15
 /** `capture` false on a shared link: the screenshots are whatever the audit stored, never a new capture. */
 export function SiteAuditSection({ report, groups, capture = true }: { report: SiteReport; groups: IssueGroup[]; capture?: boolean }) {
   const score = Math.round(report.overallScore)
+  /** Paths into the run's data ({ report, groups }), for the team's edits; an issue by its place in `groups`. */
+  const at = (g: IssueGroup, k: keyof IssueGroup) => ["groups", groups.indexOf(g), k]
+  const severities = { options: SEVERITIES }
   const count = (s: Severity) => groups.filter((g) => severityOf(g.severity) === s).length
   const critical = count("CRITICAL")
   const high = count("HIGH")
@@ -344,8 +366,30 @@ export function SiteAuditSection({ report, groups, capture = true }: { report: S
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3 print:grid-cols-3">
-        <StatCard compact label="Website score" hint="FreeSERP's site audit score, out of 100." value={`${score}/100`} caption={report.url} tone="text-foreground" />
-        <StatCard compact label="Pages crawled" hint="Pages the audit read." value={report.totals?.pages ?? "—"} caption="by FreeSERP's crawler" tone="text-foreground" />
+        <StatCard
+          compact
+          label="Website score"
+          hint="FreeSERP's site audit score, out of 100."
+          value={
+            <Editable path={["report", "overallScore"]} value={score} kind="number" required>
+              {score}/100
+            </Editable>
+          }
+          caption={report.url}
+          tone="text-foreground"
+        />
+        <StatCard
+          compact
+          label="Pages crawled"
+          hint="Pages the audit read."
+          value={
+            <Editable path={["report", "totals", "pages"]} value={report.totals?.pages} kind="number">
+              {report.totals?.pages ?? "—"}
+            </Editable>
+          }
+          caption="by FreeSERP's crawler"
+          tone="text-foreground"
+        />
         <StatCard
           compact
           label="Issues to fix"
@@ -361,13 +405,18 @@ export function SiteAuditSection({ report, groups, capture = true }: { report: S
           <WebsiteScreenshot url={report.url} auditReportId={report.id} initial={report.screenshots} capture={capture} frameClassName="aspect-[16/10]" />
         </div>
       </div>
-      <Pitch>
+      <Pitch k="siteAudit">
         <p>
           Here is your complete website audit report: <b>{groups.length} {groups.length === 1 ? "issue" : "issues"}</b>
           {urgent ? `, ${urgent}` : ""}. We can solve each of the issues listed below, the most urgent first, and re-run the audit to show the improvement.
         </p>
       </Pitch>
 
+      <EditButton
+        path={["groups"]}
+        next={() => [...groups, { type: `added-${Date.now()}`, title: "New issue", description: "What's wrong, and why it matters.", category: "added", severity: "MEDIUM", affectedPages: 1 }]}
+        label="Add an issue"
+      />
       {groups.length > 0 && (
         <div className={`${card} overflow-hidden`}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 print:break-inside-avoid print:break-after-avoid">
@@ -389,13 +438,30 @@ export function SiteAuditSection({ report, groups, capture = true }: { report: S
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${s.dot}`} aria-hidden />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <b className="text-[13px] font-medium">{g.title}</b>
-                      <span className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-medium ${s.color}`}>{s.label}</span>
+                      <b className="text-[13px] font-medium">
+                        <Editable path={at(g, "title")} value={g.title} required>
+                          {g.title}
+                        </Editable>
+                      </b>
+                      <span className={`whitespace-nowrap rounded px-1.5 py-px text-[11px] font-medium ${s.color}`}>
+                        <Editable path={at(g, "severity")} value={severityOf(g.severity)} kind={severities}>
+                          {s.label}
+                        </Editable>
+                      </span>
+                      <EditButton remove path={["groups"]} next={() => without(groups, groups.indexOf(g))} label="Remove this issue" />
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{g.description}</p>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      <Editable path={at(g, "description")} value={g.description} kind="long">
+                        {g.description}
+                      </Editable>
+                    </p>
                   </div>
                   <div className="w-20 shrink-0 text-right">
-                    <div className="text-[15px] font-semibold tabular-nums">{g.affectedPages || "All"}</div>
+                    <div className="text-[15px] font-semibold tabular-nums">
+                      <Editable path={at(g, "affectedPages")} value={g.affectedPages} kind="number" required placeholder="All">
+                        {g.affectedPages || "All"}
+                      </Editable>
+                    </div>
                     <div className="text-[11px] text-muted-foreground">{!g.affectedPages ? "site-wide" : g.affectedPages === 1 ? "page" : "pages"}</div>
                   </div>
                 </div>
@@ -409,7 +475,10 @@ export function SiteAuditSection({ report, groups, capture = true }: { report: S
                 {more.map((g) => (
                   <span key={g.type} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs">
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${SEVERITY_META[severityOf(g.severity)].dot}`} aria-hidden />
-                    {g.title}
+                    <Editable path={at(g, "title")} value={g.title} required>
+                      {g.title}
+                    </Editable>
+                    <EditButton remove path={["groups"]} next={() => without(groups, groups.indexOf(g))} label="Remove this issue" />
                   </span>
                 ))}
               </div>
@@ -429,7 +498,7 @@ export function AeoSection({ report }: { report: AeoReport }) {
       {report.breakdown && <Overview report={report as AeoReport & { breakdown: NonNullable<AeoReport["breakdown"]> }} />}
       <FixList fixes={report.fixes} origin={report.origin} />
       {report.fixes.length === 0 && <p className="text-[13px] text-muted-foreground">Nothing to fix first: the site is in good shape for AI assistants.</p>}
-      <Pitch>
+      <Pitch k="aeo">
         <p>
           This is your AEO and GEO report. We can solve all the issues it lists to improve your AEO and GEO scores, so AI assistants like ChatGPT, Gemini and Perplexity understand your
           business and recommend it.

@@ -1,9 +1,9 @@
 "use client"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- run payloads are read loosely by the sections */
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Check, History, Loader2, Printer, RefreshCw, Share2 } from "lucide-react"
+import { ArrowLeft, Check, History, Loader2, Pencil, Printer, RefreshCw, Share2 } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,7 +21,8 @@ import { RUNS, domainOf } from "@/components/report-builder/runs"
 import { DownloadSections } from "@/components/report-builder/download-sections"
 import { ReportDocument, day, type RunState } from "@/components/report-builder/report-document"
 import { ShareAuditDialog } from "@/components/gbp-audit/share-dialog"
-import { useAuditSave } from "@/components/gbp-audit/inline-edit"
+import { useAuditSave, type Path } from "@/components/gbp-audit/inline-edit"
+import { addEdit, editedData, type EditKey, type ReportEdits } from "@/lib/report-edits"
 
 // Every run is checked at most once per tick, one after another: a dozen tools
 // polled every few seconds from one browser would trip the API's per-IP limit.
@@ -33,7 +34,7 @@ const RUN_LIMIT_MS = 45 * 60_000
 /** No answer in time: the server may have started the check anyway, so it isn't started again by itself. */
 const timedOut = (e: unknown) => ["ECONNABORTED", "ETIMEDOUT"].includes((e as { code?: string } | null)?.code ?? "")
 
-type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean; scores: AdjustedScores }
+type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean; scores: AdjustedScores; edits: ReportEdits; shift: number }
 
 export default function ReportBuilderReport() {
   const { user, loading } = useAuth()
@@ -48,6 +49,15 @@ export default function ReportBuilderReport() {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle")
   const [shareOpen, setShareOpen] = useState(false)
   const [freshOpen, setFreshOpen] = useState(false)
+  // Inline editing of the whole report, on or off; the edits themselves are saved one by one as they're made.
+  const [editing, setEditing] = useState(false)
+  const editsRef = useRef<ReportEdits>({})
+  // The ranking bar (plan.shift): saved a moment after it stops moving; the last value the server took, to go back to.
+  const [shiftError, setShiftError] = useState("")
+  const shiftTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const savedShift = useRef(0)
+  // The report redraws behind the bar, so dragging it stays smooth.
+  const shownShift = useDeferredValue(plan?.shift ?? 0)
   const runsRef = useRef(runs)
   runsRef.current = runs
   const started = useRef(new Set<RunKey>())
@@ -92,7 +102,9 @@ export default function ReportBuilderReport() {
       setRuns(initial)
       const hidden = knownSections(report.hidden ?? [])
       setOff(hidden)
-      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true, scores: report.scores ?? {} })
+      editsRef.current = report.edits ?? {}
+      savedShift.current = report.shift ?? 0
+      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true, scores: report.scores ?? {}, edits: editsRef.current, shift: report.shift ?? 0 })
     }
     open().catch((e) => {
       if (alive.current) setMissing(e instanceof ApiError && e.status === 404 ? "This report has expired or doesn't exist. Reports are kept for 30 days." : errorReason(e, "The report couldn't be opened."))
@@ -201,9 +213,73 @@ export default function ReportBuilderReport() {
     }
   }, [plan, user?.inhouse, setRun, persist, kick])
 
+  // The team's inline edits, saved whole with the report one after another, behind the page's other saves (the
+  // server keeps the last). Shown at once; a refused save puts them back and says why, in place.
+  const putEdits = useCallback(
+    (edits: ReportEdits): Promise<void> => {
+      if (!plan) return Promise.reject(new Error("The report isn't open."))
+      const before = editsRef.current
+      editsRef.current = edits
+      setPlan((p) => (p ? { ...p, edits } : p))
+      const done = saving.current.then(() => api.patch(`/api/report-builder/reports/${plan.id}`, { edits }))
+      saving.current = done.catch(() => undefined)
+      return done.then(
+        () => undefined,
+        (e) => {
+          if (alive.current && editsRef.current === edits) {
+            editsRef.current = before
+            setPlan((p) => (p ? { ...p, edits: before } : p))
+          }
+          throw new Error(errorReason(e, "Couldn't save. Try again."))
+        },
+      )
+    },
+    [plan],
+  )
+  const saveEdit = useCallback((key: EditKey, path: Path, value: unknown) => putEdits({ ...editsRef.current, [key]: addEdit(editsRef.current[key], path, value) }), [putEdits])
+  /** A run's edits dropped (all of them, or those under `under`): its data goes back to what the run returned. */
+  const dropEdits = useCallback(
+    (key: EditKey, under?: Path) => {
+      const list = editsRef.current[key]
+      if (!list?.length) return
+      const kept = under ? list.filter(([p]) => !under.every((k, i) => p[i] === k)) : []
+      if (kept.length === list.length) return
+      const next = { ...editsRef.current }
+      if (kept.length) next[key] = kept
+      else delete next[key]
+      putEdits(next).catch(() => {
+        if (alive.current) setSaveState("error")
+      })
+    },
+    [putEdits],
+  )
+
+  // The ranking bar moved: every ranking in the report shown that many places better or worse than the checks found
+  // (with the team's edits), never changing them, so it can always go back. Saved with the report once it rests.
+  const moveRankings = (n: number) => {
+    if (!plan) return
+    const id = plan.id
+    setShiftError("")
+    setPlan((p) => (p ? { ...p, shift: n } : p))
+    clearTimeout(shiftTimer.current)
+    shiftTimer.current = setTimeout(() => {
+      const done = saving.current.then(() => api.patch(`/api/report-builder/reports/${id}`, { shift: n }))
+      saving.current = done.catch(() => undefined)
+      done.then(
+        () => void (savedShift.current = n),
+        (e) => {
+          if (!alive.current) return
+          setPlan((p) => (p && p.shift === n ? { ...p, shift: savedShift.current } : p))
+          setShiftError(errorReason(e, "Couldn't save the bar. Try again."))
+        },
+      )
+    }, 400)
+  }
+
   // A failed section, tried again: its check starts over, as if it had never
   // run, with any check that was waiting on it, and the check it builds on when
   // that one failed (a hidden step, like the Maps audit behind Maps Tracker).
+  // The team's edits of those runs go too: they were made to the results being replaced.
   const retry = useCallback(
     (d: Deliverable) => {
       const k = def(d).run
@@ -216,13 +292,14 @@ export default function ReportBuilderReport() {
         delete next[key]
         started.current.delete(key)
         startTries.current.delete(key)
+        dropEdits(key)
       }
       runsRef.current = next
       setRuns(next)
       persist()
       setKick((n) => n + 1)
     },
-    [persist],
+    [persist, dropEdits],
   )
 
   // An edit to the Maps audit's data (the team's inline editing), saved to the audit itself: the section shows the
@@ -356,6 +433,7 @@ export default function ReportBuilderReport() {
   if (!plan) return null
 
   const { sel, inputs } = plan
+  const shownPosts = editedData("posts", posts, plan.edits.posts)
   const business = runs.gbp?.data?.facts?.business?.name ?? inputs.name ?? (domainOf(inputs.web) || "Your business")
   const runOf = (d: Deliverable) => runs[def(d).run]
   const allDone = runsFor(sel).every((k) => runs[k]?.state === "done" || runs[k]?.state === "failed")
@@ -390,6 +468,15 @@ export default function ReportBuilderReport() {
           </button>
           <button
             type="button"
+            onClick={() => setEditing((v) => !v)}
+            aria-pressed={editing}
+            className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors ${editing ? "bg-brand text-white hover:bg-brand-deep" : "border border-border bg-card hover:bg-muted"}`}
+            title="Change any value in the report before sending it"
+          >
+            <Pencil className="h-4 w-4" aria-hidden /> {editing ? "Done editing" : "Edit report"}
+          </button>
+          <button
+            type="button"
             onClick={() => setShareOpen(true)}
 
             className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-semibold transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
@@ -399,7 +486,7 @@ export default function ReportBuilderReport() {
           </button>
           <DownloadSections
             client={business}
-            posts={posts}
+            posts={shownPosts}
             sections={shown.map((d) => ({ id: `section-${d}`, title: def(d).title, ready: runOf(d)?.state === "done" && (d !== "aiPost" || posts.length > 0) }))}
           />
           <button
@@ -425,6 +512,24 @@ export default function ReportBuilderReport() {
         </div>
       )}
 
+      {editing && (
+        <div className="sticky top-2 z-40 space-y-2.5 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
+          {plan.shift ? (
+            <p>
+              <b className="font-medium">Editing.</b> The ranking bar is moving every ranking, so values can&apos;t be typed now: set it back to <b className="font-medium">As found</b>{" "}
+              to change them, then move it again.
+            </p>
+          ) : (
+            <p>
+              <b className="font-medium">Editing.</b> Click any outlined value to change it, or double-click a pin on a map for its rank: Enter or clicking away saves, Esc cancels.
+              Totals, averages and positions in lists follow what you change. Maps audit changes are saved to the audit itself; the rest to this report, and the shared link
+              shows them.
+            </p>
+          )}
+          <RankingBar value={plan.shift} onChange={moveRankings} error={shiftError} />
+        </div>
+      )}
+
       <ReportDocument
         id={plan.id}
         createdAt={plan.createdAt}
@@ -436,7 +541,11 @@ export default function ReportBuilderReport() {
         off={off}
         onToggle={toggle}
         postActions={{
-          regenerate: (i) => void loadPosts({ regenerate: i }),
+          regenerate: (i) => {
+            // A post written again replaces the team's edits of it.
+            dropEdits("posts", [i])
+            void loadPosts({ regenerate: i })
+          },
           retryImages: () => void loadPosts({ retryImages: true, quiet: true }),
           reload: () => void loadPosts(),
           busy: writing,
@@ -445,6 +554,12 @@ export default function ReportBuilderReport() {
         scores={plan.scores}
         onScore={setScore}
         gbpSave={gbpSave}
+        edits={plan.edits}
+        // The bar moves typed rankings too: typing one while it's moved would be moved again.
+        editing={editing && !plan.shift}
+        onEdit={saveEdit}
+        onResetEdits={dropEdits}
+        shift={shownShift}
       />
 
       {/* Unsaved section choices: a bar floating at the foot of the screen until they're saved or reset. */}
@@ -516,6 +631,43 @@ export default function ReportBuilderReport() {
         onOpenChange={setShareOpen}
         onChange={(token) => setPlan((p) => (p ? { ...p, shareToken: token } : p))}
       />
+    </div>
+  )
+}
+
+/**
+ * The ranking bar: every ranking in the report (the Maps grids and results, Google, YouTube) shown the same number of
+ * places worse (left) or better (right) than the checks found, with what the team typed. Saved with the report; the
+ * PDF and the shared link show it. Back at "As found", the report is as it was.
+ */
+function RankingBar({ value, onChange, error }: { value: number; onChange: (n: number) => void; error: string }) {
+  const said = value === 0 ? "As found" : `${Math.abs(value)} ${Math.abs(value) === 1 ? "place" : "places"} ${value > 0 ? "better" : "worse"}`
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-brand/20 pt-2.5">
+      <label htmlFor="ranking-bar" className="font-medium">
+        Every ranking
+      </label>
+      <span className="text-xs text-muted-foreground">Lower</span>
+      <input
+        id="ranking-bar"
+        type="range"
+        min={-10}
+        max={10}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-valuetext={said}
+        className="w-56 max-w-full cursor-pointer accent-brand"
+      />
+      <span className="text-xs text-muted-foreground">Improve</span>
+      <span className={`w-28 font-semibold tabular-nums ${value > 0 ? "text-green-700 dark:text-green-400" : value < 0 ? "text-red-600 dark:text-red-400" : ""}`}>{said}</span>
+      {value !== 0 && (
+        <button type="button" onClick={() => onChange(0)} className="h-8 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-white/60 dark:hover:bg-white/10">
+          Back to as found
+        </button>
+      )}
+      <span className="text-xs text-muted-foreground">Measured from what the checks found, so it never adds up; saved with the report.</span>
+      {error && <span className="basis-full text-xs text-red-600">{error}</span>}
     </div>
   )
 }

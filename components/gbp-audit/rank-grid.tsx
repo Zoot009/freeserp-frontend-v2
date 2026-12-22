@@ -11,8 +11,8 @@ import { MapPinOff } from "lucide-react"
 import { ScanMap, type MapPinData } from "@/components/maps-tracker/scan-map"
 import { SafeMap } from "@/components/maps-tracker/safe-map"
 import { formatDistance, RANK_BANDS, rankColor, type DistanceUnit } from "@/components/maps-tracker/grid"
-import { pointPlace, withTargetRank, type Business, type Grid, type GridPoint } from "@/lib/gbp-audit"
-import { EditButton, Editable, useInlineEdit, without } from "@/components/gbp-audit/inline-edit"
+import { pointPlace, withPointRowRank, withResultRank, withTargetRank, withoutResult, type Business, type Facts, type Grid, type GridPoint } from "@/lib/gbp-audit"
+import { EditButton, Editable, useInlineEdit } from "@/components/gbp-audit/inline-edit"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -198,13 +198,25 @@ export function RankLegend({ spacing }: { spacing: string }) {
   )
 }
 
-/** One grid point opened: the business's rank there and the three that top the search. */
-export function PointDetail({ grid, pointKey, business }: { grid: Grid; pointKey: string | null; business: Business }) {
+/**
+ * One grid point opened: the business's rank there and the three that top the search. A rank typed moves that
+ * row and shifts the others, the business's own rank with them. At the business's pin the list is the Maps
+ * results there (one search, `vis`), so its edits go to them and the pin follows.
+ */
+export function PointDetail({ grid, pointKey, business, vis }: { grid: Grid; pointKey: string | null; business: Business; vis?: Facts["visibility"] }) {
   const point = grid.points.find((p) => keyOf(p) === pointKey) ?? grid.points.find((p) => p.isCenter)!
   const c = rankColor(point.rank, point.status)
   const edit = useInlineEdit()
   // The audit's own grid is facts.grid; these paths edit its points.
   const at = ["grid", "points", grid.points.indexOf(point)]
+  const results = point.isCenter && vis ? vis : null
+  /** The list's row `i` in the Maps results, at the business's pin; -1 elsewhere. */
+  const resultOf = (i: number) => (results ? results.results.findIndex((r) => r.rank === point.top[i].rank && r.isTarget === point.top[i].isTarget) : -1)
+  const rank = (r: unknown) => {
+    if (!isRank(r)) throw new Error(RANK_ERROR)
+    return r
+  }
+  const field = (i: number, k: "title" | "rating" | "reviewCount") => (resultOf(i) >= 0 ? ["visibility", "results", resultOf(i), k] : [...at, "top", i, k])
   return (
     <div className="rounded-xl border border-border bg-muted/30 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -216,10 +228,13 @@ export function PointDetail({ grid, pointKey, business }: { grid: Grid; pointKey
             <>
               You:{" "}
               {/* The list below moves with it. */}
-              <Editable path={at} value={point.rank} kind="number" placeholder="20+" merge={(r) => {
-                  if (!isRank(r)) throw new Error(RANK_ERROR)
-                  return withTargetRank(point, r, business)
-                }}>
+              <Editable
+                path={results ? ["visibility"] : at}
+                value={point.rank}
+                kind="number"
+                placeholder="20+"
+                merge={(r) => (results ? withResultRank(results, results.results.findIndex((x) => x.isTarget), rank(r), business) : withTargetRank(point, rank(r), business))}
+              >
                 {point.rank ? `#${point.rank}` : "20+"}
               </Editable>
             </>
@@ -241,36 +256,58 @@ export function PointDetail({ grid, pointKey, business }: { grid: Grid; pointKey
           {point.top.map((t, i) => (
             <li key={`${i}-${t.rank}-${t.title}`} className={`flex items-center gap-2 text-xs ${t.isTarget ? "font-semibold text-brand" : ""}`}>
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-card text-[10px] font-bold ring-1 ring-border">
-                <Editable path={[...at, "top", i, "rank"]} value={t.rank} kind="number" required>
+                <Editable
+                  path={resultOf(i) >= 0 ? ["visibility"] : at}
+                  value={t.rank}
+                  kind="number"
+                  required
+                  merge={(r) => (results && resultOf(i) >= 0 ? withResultRank(results, resultOf(i), rank(r), business) : withPointRowRank(point, i, rank(r)))}
+                >
                   {t.rank}
                 </Editable>
               </span>
               <span className="min-w-0 flex-1 truncate">
-                <Editable path={[...at, "top", i, "title"]} value={t.title} required>
+                <Editable path={field(i, "title")} value={t.title} required>
                   {t.title}
                 </Editable>
               </span>
               {(t.rating !== null || edit) && (
                 <span className="shrink-0 text-muted-foreground">
-                  <Editable path={[...at, "top", i, "rating"]} value={t.rating} kind="number" placeholder="Rating">
+                  <Editable path={field(i, "rating")} value={t.rating} kind="number" placeholder="Rating">
                     {t.rating?.toFixed(1)}
                   </Editable>
                   ★ ·{" "}
-                  <Editable path={[...at, "top", i, "reviewCount"]} value={t.reviewCount} kind="number" placeholder="Reviews">
+                  <Editable path={field(i, "reviewCount")} value={t.reviewCount} kind="number" placeholder="Reviews">
                     {t.reviewCount?.toLocaleString()}
                   </Editable>
                 </span>
               )}
-              <EditButton remove path={[...at, "top"]} next={() => without(point.top, i)} />
+              {/* Taken out, the ones below come up a place. */}
+              {results && resultOf(i) >= 0 ? (
+                <EditButton remove path={["visibility"]} next={() => withoutResult(results, resultOf(i))} />
+              ) : (
+                <EditButton remove path={at} next={() => withPointRowRank(point, i, null)} />
+              )}
             </li>
           ))}
           {edit && (
             <li>
-            <EditButton
-              path={[...at, "top"]}
-              next={() => [...point.top, { rank: point.top.reduce((n, t) => Math.max(n, t.rank), 0) + 1, title: "New business", rating: null, reviewCount: null, isTarget: false }]}
-              label="Add a business"
-            />
+              {results ? (
+                <EditButton
+                  path={["visibility", "results"]}
+                  next={() => [
+                    ...results.results,
+                    { rank: results.results.reduce((n, r) => Math.max(n, r.rank), 0) + 1, title: "New business", cid: null, placeId: null, rating: null, reviewCount: null, category: null, domain: null, website: null, address: null, imageUrl: null, isTarget: false },
+                  ]}
+                  label="Add a business"
+                />
+              ) : (
+                <EditButton
+                  path={[...at, "top"]}
+                  next={() => [...point.top, { rank: point.top.reduce((n, t) => Math.max(n, t.rank), 0) + 1, title: "New business", rating: null, reviewCount: null, isTarget: false }]}
+                  label="Add a business"
+                />
+              )}
             </li>
           )}
         </ol>

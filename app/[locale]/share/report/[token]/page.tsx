@@ -11,12 +11,13 @@ import { useParams } from "next/navigation"
 import { AlertCircle, Printer, RefreshCw, XCircle } from "lucide-react"
 import { API_BASE } from "@/lib/api"
 import { def, knownSections, type AdjustedScores, type GbpPost, type Inputs, type RunKey } from "@/lib/report-builder"
+import type { ReportEdits } from "@/lib/report-edits"
 import { domainOf } from "@/components/report-builder/runs"
 import { ReportDocument } from "@/components/report-builder/report-document"
 import { Button } from "@/components/ui/button"
 
 type Shared = {
-  report: { id: string; createdAt: string; expiresAt: string; sel: string[]; inputs: Inputs; business: string | null; scores?: AdjustedScores }
+  report: { id: string; createdAt: string; expiresAt: string; sel: string[]; inputs: Inputs; business: string | null; scores?: AdjustedScores; edits?: ReportEdits; shift?: number }
   data: Partial<Record<RunKey, any>>
   posts: GbpPost[]
   /** Runs that failed: their sections are left out. Absent from servers before live sharing. */
@@ -120,6 +121,8 @@ export default function SharedReportPage() {
           shared
           citations={shared.citations}
           scores={report.scores}
+          edits={report.edits}
+          shift={report.shift ?? 0}
         />
       </div>
     </main>

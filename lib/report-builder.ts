@@ -4,6 +4,7 @@
 // another first (the Maps Tracker needs the audit's location, Competitor
 // Analysis needs a SERP check's competitors).
 
+import type { ReportEdits } from "@/lib/report-edits"
 import { API_BASE } from "@/lib/api"
 
 export type Deliverable =
@@ -108,6 +109,10 @@ export type StoredReport = {
   fresh?: boolean
   /** Numbers the team changed (see lib/report-figures.ts). Absent on reports from before. */
   scores?: AdjustedScores
+  /** The team's inline edits of the sections, by run (lib/report-edits.ts). Absent on reports from before. */
+  edits?: ReportEdits
+  /** The ranking bar: every ranking shown this many places better (negative: worse). Absent on reports from before. */
+  shift?: number
 }
 
 /** A number the team can change: the old score keys (site, page, aeo, geo, score) or "section.field", as lib/report-figures.ts lists them. */

@@ -5,6 +5,7 @@
 // severity edge, and rows that open in place. Reusing those pieces is what keeps the two reports looking like one product.
 import { useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
+import { EditButton, Editable } from "@/components/gbp-audit/inline-edit"
 import {
   AlertCircle,
   AlertTriangle,
@@ -618,8 +619,10 @@ function ChangeList({ title, items, good = false }: { title: string; items: { ch
 const PAGES_SHOWN = 3 // pages listed under a fix before the rest fold away
 
 /** One fix: a row that opens on what was found, why it matters and how to fix it. */
-function FixRow({ fix, rank, origin, open }: { fix: Fix; rank: number; origin: string; open: boolean }) {
+/** `fixes`, given, lets the team edit the fix's words and take it off the list, where the page gives a save (the client report builder). */
+function FixRow({ fix, rank, origin, open, fixes }: { fix: Fix; rank: number; origin: string; open: boolean; fixes?: Fix[] }) {
   const worst = fix.failing[0]!
+  const at = (k: "title" | "why" | "fix") => ["fixes", rank - 1, "failing", 0, k]
   const home = (url: string) => where(url, origin) === "/"
   const page = (f: Finding, j: number) => (
     <li key={j} className="space-y-0.5">
@@ -636,7 +639,12 @@ function FixRow({ fix, rank, origin, open }: { fix: Fix; rank: number; origin: s
         <summary className={`${ROW} flex-wrap`}>
           <span className="w-5 font-mono text-xs text-muted-foreground tabular-nums">{rank}</span>
           <span className="min-w-48 flex-1">
-            <span className="block text-sm font-medium">{worst.title}</span>
+            <span className="block text-sm font-medium">
+              <Editable path={at("title")} value={worst.title} required>
+                {worst.title}
+              </Editable>
+              {fixes && <EditButton remove path={["fixes"]} next={() => fixes.filter((f) => f !== fix)} label="Take this off the list" className="ml-1" />}
+            </span>
             {urge && <span className="mt-0.5 block text-xs text-muted-foreground">{urge}</span>}
           </span>
           <span className="flex flex-wrap items-center gap-1.5">
@@ -673,7 +681,11 @@ function FixRow({ fix, rank, origin, open }: { fix: Fix; rank: number; origin: s
             </div>
             <div>
               <Label>Why it matters</Label>
-              <p className="text-muted-foreground">{worst.why}</p>
+              <p className="text-muted-foreground">
+                <Editable path={at("why")} value={worst.why} kind="long">
+                  {worst.why}
+                </Editable>
+              </p>
             </div>
           </div>
           {worst.fix && (
@@ -682,7 +694,11 @@ function FixRow({ fix, rank, origin, open }: { fix: Fix; rank: number; origin: s
                 <Wrench className="h-3.5 w-3.5" />
                 How to fix
               </p>
-              <p className="leading-relaxed">{worst.fix}</p>
+              <p className="leading-relaxed">
+                <Editable path={at("fix")} value={worst.fix} kind="long">
+                  {worst.fix}
+                </Editable>
+              </p>
             </div>
           )}
         </div>
@@ -709,7 +725,7 @@ export function FixList({ fixes, origin }: { fixes: Fix[]; origin: string }) {
     >
       <ol>
         {fixes.map((fix, i) => (
-          <FixRow key={fix.checkId} fix={fix} rank={i + 1} origin={origin} open={i === 0} />
+          <FixRow key={fix.checkId} fix={fix} rank={i + 1} origin={origin} open={i === 0} fixes={fixes} />
         ))}
       </ol>
     </Panel>

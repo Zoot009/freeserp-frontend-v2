@@ -18,7 +18,7 @@ import { useCompetitors } from "@/components/maps-tracker/use-competitors"
 import type { Scan } from "@/components/maps-tracker/types"
 import { PointDetail, RankGridView, RankLegend, gridPointKey } from "@/components/gbp-audit/rank-grid"
 import { api } from "@/lib/api"
-import { EditButton, Editable, Figure, setIn, today, useFigures, useInlineEdit, without, type Path } from "@/components/gbp-audit/inline-edit"
+import { EditButton, Editable, Figure, setIn, today, useFigures, useInlineEdit, without, type Path, type Save } from "@/components/gbp-audit/inline-edit"
 import { CREDIT_ACTION_KEYS, quoteCredits, useCreditRates } from "@/lib/credits"
 import { StatCard } from "@/components/dashboard/stat-card"
 import { Hint, InfoHint } from "@/components/dashboard/widget"
@@ -35,9 +35,11 @@ import {
   initials,
   pointPlace,
   findLeaderboardRow,
-  rivalGrid,
   withTargetRank,
   withResultRank,
+  withoutResult,
+  withPointRowRank,
+  rivalGridInStep,
   bestOf,
   contenders,
   gaps,
@@ -55,6 +57,7 @@ import {
   type Facts,
   type GbpAuditResponse,
   type Grid,
+  type GridPoint,
   type PlanPhase,
   type Priority,
   type Report,
@@ -932,7 +935,7 @@ export function GridPanel({
               ["Avg. rank where found", <Metric key="a" field="arp" value={m.arp}>{m.arp !== null ? m.arp.toFixed(1) : "—"}</Metric>],
             ]}
           />
-          <PointDetail grid={grid} pointKey={selected} business={facts.business} />
+          <PointDetail grid={grid} pointKey={selected} business={facts.business} vis={facts.visibility} />
           {large && <PointList grid={grid} selected={selected} onSelect={setSelected} />}
         </div>
       </div>
@@ -988,7 +991,8 @@ export function RivalGrids({ facts }: { facts: Facts }) {
     .map((r) => {
       const row = leaderboard ? findLeaderboardRow(leaderboard.rows, r) : null
       const id = r.cid ?? r.title
-      return { result: r, id, at: results.indexOf(r), grid: row && leaderboard ? withTypedRanks(rivalGrid(grid, leaderboard.points, row), id, typed) : null }
+      // In step with the business's grid and the Maps results (rivalGridInStep), then the ranks the team typed.
+      return { result: r, id, at: results.indexOf(r), grid: row && leaderboard ? withTypedRanks(rivalGridInStep(grid, leaderboard, row, r), id, typed) : null }
     })
   if (rivals.length === 0 || (!loading && !leaderboard)) return null
 
@@ -1041,8 +1045,7 @@ export function RivalGrids({ facts }: { facts: Facts }) {
                   size="sm"
                   legend={false}
                   whose={r.title}
-                  // Typed over the scan's rank (withTypedRanks); "–" is not in the top 20.
-                  onRankChange={edit ? (p, rank) => edit(["edits", "text", `rival.${id}.${p.row}.${p.col}`], rank == null ? "–" : String(rank)) : undefined}
+                  onRankChange={edit ? (p, rank) => saveRivalRank(edit, facts, { at, title: r.title, id }, p, rank, typed) : undefined}
                 />
                 <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
                   <span>
@@ -1074,14 +1077,46 @@ export function RivalGrids({ facts }: { facts: Facts }) {
 }
 
 /**
+ * A competitor's rank at a point of its grid, changed by the team, saved where that rank comes from so the
+ * rest of the report follows: at the business's pin, the Maps results there; where the business's grid lists
+ * the competitor, that point's list (the business's rank shifts with it); elsewhere typed over the scan's rank
+ * (edits.text "rival.<id>.<row>.<col>"; "–" is not in the top 20). `at` is its row in the Maps results.
+ */
+async function saveRivalRank(
+  edit: Save,
+  facts: Facts,
+  { at, title, id }: { at: number; title: string; id: string },
+  p: GridPoint,
+  rank: number | null,
+  typed: Record<string, string> | null | undefined,
+) {
+  const grid = facts.grid!
+  const vis = facts.visibility
+  const i = grid.points.findIndex((q) => q.row === p.row && q.col === p.col)
+  const own = grid.points[i]
+  const key = `rival.${id}.${p.row}.${p.col}`
+  const typedAt = (v: string | null) => edit(["edits", "text", key], v)
+  if (own?.isCenter && vis && at >= 0) {
+    if (rank === null) throw new Error("At your location it has a rank: remove it from the Google Maps results instead.")
+    return edit(["visibility"], withResultRank(vis, at, rank, facts.business))
+  }
+  const listed = own ? own.top.findIndex((t) => !t.isTarget && t.title.trim().toLowerCase() === title.trim().toLowerCase()) : -1
+  if (listed < 0) return typedAt(rank == null ? "–" : String(rank))
+  await edit(["grid", "points", i], withPointRowRank(own, listed, rank))
+  // Out of that point's list, it is out of the top 20 there; listed, the list's rank shows, not one typed before.
+  if (rank === null) await typedAt("–")
+  else if (typed?.[key] !== undefined) await typedAt(null)
+}
+
+/**
  * A competitor's grid with the ranks the team typed at its points (edits.text
  * "rival.<id>.<row>.<col>"; anything but a number is "not in the results"),
- * its counts worked out again.
+ * its counts worked out again. Not at the business's pin: there it is the Maps results' rank.
  */
 function withTypedRanks(g: Grid, id: string, typed: Record<string, string> | null | undefined): Grid {
   if (!typed) return g
   const points = g.points.map((p) => {
-    const t = typed[`rival.${id}.${p.row}.${p.col}`]
+    const t = p.isCenter ? undefined : typed[`rival.${id}.${p.row}.${p.col}`]
     if (t === undefined) return p
     const n = parseInt(t, 10)
     return { ...p, status: "SUCCEEDED" as const, rank: n > 0 ? n : null }
@@ -1719,7 +1754,8 @@ function CompetitorTable({ rows, business, results, facts }: { rows: CompetitorR
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       ))}
-                    {results && <EditButton remove path={["visibility", "results"]} next={() => without(results, results.indexOf(r))} label="Remove this result" />}
+                    {/* Taken out, the ones below come up a place. */}
+                    {results && facts?.visibility && <EditButton remove path={["visibility"]} next={() => withoutResult(facts.visibility!, results.indexOf(r))} label="Remove this result" />}
                   </span>
                 </td>
               </tr>

@@ -6,6 +6,7 @@ import type { GbpAuditResponse } from "@/lib/gbp-audit"
 import { postImageUrl, type GbpPost } from "@/lib/report-builder"
 import { captureCache, capturePng, type CaptureCache } from "@/lib/capture"
 import { safeName, saveFolder, type SaveFile } from "@/lib/save-images"
+import { Editable } from "@/components/gbp-audit/inline-edit"
 
 type Business = NonNullable<GbpAuditResponse["facts"]>["business"]
 
@@ -20,6 +21,8 @@ export type PostActions = {
 }
 
 const card = "rounded-[10px] border border-border bg-card shadow-sm print:shadow-none"
+/** The buttons a Google Post can carry (the share copy's, on the server). */
+const CTAS = ["Call now", "Book", "Learn more", "Get offer", "Order online"] as const
 
 /** One sample Google Post, as Google shows it: the business, its picture, the text and the button. */
 export function PostCard({ post, index, business: b, actions }: { post: GbpPost; index: number; business: Business; actions?: PostActions }) {
@@ -50,9 +53,22 @@ export function PostCard({ post, index, business: b, actions }: { post: GbpPost;
         )}
       </div>
       <div className="flex flex-1 flex-col items-start gap-2 p-4 print:p-3">
-        <div className="text-[15px] font-semibold leading-snug print:text-[12px]">{post.headline}</div>
-        <p className="whitespace-pre-line text-[13px] leading-relaxed print:text-[10.5px]">{post.body}</p>
-        <span className="mt-auto inline-flex h-9 items-center rounded-full bg-brand px-4 text-[13px] font-semibold text-white print:h-7 print:text-[11px]">{post.cta}</span>
+        {/* Editable only where the page gives a save (the report builder's, while editing): the picture follows the headline. */}
+        <div className="text-[15px] font-semibold leading-snug print:text-[12px]">
+          <Editable path={[index, "headline"]} value={post.headline} required>
+            {post.headline}
+          </Editable>
+        </div>
+        <p className="whitespace-pre-line text-[13px] leading-relaxed print:text-[10.5px]">
+          <Editable path={[index, "body"]} value={post.body} kind="long" required>
+            {post.body}
+          </Editable>
+        </p>
+        <span className="mt-auto inline-flex h-9 items-center rounded-full bg-brand px-4 text-[13px] font-semibold text-white print:h-7 print:text-[11px]">
+          <Editable path={[index, "cta"]} value={post.cta} kind={{ options: CTAS }}>
+            {post.cta}
+          </Editable>
+        </span>
       </div>
       {actions && <PostTools post={post} index={index} client={b.name} actions={actions} />}
     </div>

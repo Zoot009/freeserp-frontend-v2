@@ -14,7 +14,7 @@
 import { Children, createContext, useContext, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Loader2, Plus, X } from "lucide-react"
 import { api, ApiError } from "@/lib/api"
-import type { Facts, GbpAuditResponse } from "@/lib/gbp-audit"
+import { withPinInStep, type Facts, type GbpAuditResponse, type Grid } from "@/lib/gbp-audit"
 
 /** Where a value lives in the facts, section first: ["business", "phone"], ["reviews", "items", 3, "text"]. */
 export type Path = (string | number)[]
@@ -65,7 +65,10 @@ export function useAuditSave(id: string | undefined, current: () => GbpAuditResp
             ? await api.patch<GbpAuditResponse>(`${base}/report-edits`, setIn(d.edits ?? {}, rest, value))
             : section === "aiPlan"
               ? await api.patch<GbpAuditResponse>(`${base}/ai-plan`, setIn(d.aiPlan, rest, value))
-              : await api.patch<GbpAuditResponse>(`${base}/facts`, { [section]: setIn(d.facts[section], rest, value) }),
+              : section === "grid" || section === "visibility"
+                ? // The grid's centre point and the Maps results are one search: saved together, kept in step.
+                  await api.patch<GbpAuditResponse>(`${base}/facts`, withPinInStep(d.facts, section, setIn(d.facts[section], rest, value) as Grid))
+                : await api.patch<GbpAuditResponse>(`${base}/facts`, { [section]: setIn(d.facts[section], rest, value) }),
         )
       } catch (err) {
         throw new Error(explain(err))
