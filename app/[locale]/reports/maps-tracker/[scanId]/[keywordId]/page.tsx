@@ -325,14 +325,16 @@ export default function ScanReportPage() {
           <div className="sticky top-2 z-20 mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
             {shift ? (
               <span className="min-w-0 flex-1">
-                <b className="font-medium">Editing.</b> The ranking bar is moving every ranking, so values can&apos;t be changed now: set it back to{" "}
-                <b className="font-medium">As found</b> to change them, then move it again.
+                <b className="font-medium">Editing.</b> The ranking bar is moving every ranking. Double-click a pin for its rank, or open one to change
+                what Google showed there: a point you edit keeps what you type wherever the bar is. To change anything else, set the bar back to{" "}
+                <b className="font-medium">As found</b>.
               </span>
             ) : (
               <span className="min-w-0 flex-1">
                 <b className="font-medium">Editing.</b> Click any outlined value to change it, double-click a pin for its rank (while comparing, the
-                compared business&apos;s), or open a pin or a business in the list to edit it. Enter or clicking away saves, Esc cancels. The
-                figures follow the data unless you type them yourself; clear a typed figure to get the worked-out one back.
+                compared business&apos;s), or open a pin or a business in the list to edit it; a point you edit keeps what you type when the
+                ranking bar moves. Enter or clicking away saves, Esc cancels. The figures follow the data unless you type them yourself; clear a
+                typed figure to get the worked-out one back.
               </span>
             )}
             {scan.editedAt && (
@@ -348,7 +350,7 @@ export default function ScanReportPage() {
                 value={shift}
                 onChange={moveRankings}
                 error={barError}
-                note="Measured from what the scan found, so it never adds up. The AI analysis is rewritten for each place; the shared link shows it."
+                note="Measured from what the scan found, so it never adds up, and points you edited stay as typed. The AI analysis is rewritten for each place; the shared link shows it."
               />
             </div>
           </div>
@@ -430,7 +432,7 @@ export default function ScanReportPage() {
               keyword={keyword}
               leaderboard={leaderboard}
               leaderboardLoading={loading}
-              onPoint={canEdit && editing && !shift ? edits.point : undefined}
+              onPoint={canEdit && editing ? edits.point : undefined}
               version={version}
             />
             <div className="tiny muted" style={{ marginTop: 40, paddingTop: 18, borderTop: "1px solid var(--border)" }}>
