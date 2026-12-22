@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import { useParams } from "next/navigation"
-import { ArrowLeft, Download, Share2 } from "lucide-react"
+import { ArrowLeft, Download, Pencil, RotateCcw, Share2 } from "lucide-react"
 import { APIProvider } from "@vis.gl/react-google-maps"
 import { Link, useRouter } from "@/i18n/navigation"
 import { api, ApiError } from "@/lib/api"
@@ -14,6 +14,11 @@ import { KeywordChips } from "@/components/maps-tracker/keyword-chips"
 import { useCompetitors } from "@/components/maps-tracker/use-competitors"
 import { downloadScanCsv } from "@/components/maps-tracker/export-csv"
 import { ShareAuditDialog } from "@/components/gbp-audit/share-dialog"
+import { Figure, FigureProvider, InlineEditProvider } from "@/components/gbp-audit/inline-edit"
+import { useScanEdits } from "@/components/maps-tracker/scan-edits"
+import { RankingBar } from "@/components/report-builder/ranking-bar"
+import { ConfirmDialog } from "@/components/dashboard/confirm-dialog"
+import { useAuth } from "@/lib/auth"
 import type { Scan } from "@/components/maps-tracker/types"
 import { DemoBanner, useDemoGuard } from "@/components/dashboard/demo-banner"
 import { DEMO_BRAND, DEMO_ID } from "@/lib/demo/shared"
@@ -44,6 +49,10 @@ function isTerminal(status: string): boolean {
  * left out of print. While a scan is still running, the page shows its progress
  * and the map filling in, then becomes the report the moment the last point
  * lands.
+ *
+ * The in-house team can edit a finished scan's report in place ("Edit data"):
+ * see scan-edits.ts. Other accounts, the shared link and the client report
+ * builder read the edited scan.
  */
 export default function ScanReportPage() {
   const router = useRouter()
@@ -61,6 +70,47 @@ export default function ScanReportPage() {
   const [notFound, setNotFound] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const { user } = useAuth()
+  const [editing, setEditing] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  // Moves on after every edit: the competitor list and an open point are read again.
+  const [version, setVersion] = useState(0)
+  const edits = useScanEdits(scan, (s) => {
+    setScan(s)
+    setVersion((v) => v + 1)
+  })
+  // The ranking bar where it was let go, until the scan saved at it comes back.
+  const [bar, setBar] = useState<number | null>(null)
+  const [barError, setBarError] = useState("")
+  const barTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const shift = bar ?? scan?.reportEdits?.shift ?? 0
+  // Every ranking shown that many places better or worse, never changing them;
+  // saved once it rests. The AI analysis is rewritten for the new rankings.
+  const moveRankings = (n: number) => {
+    setBar(n)
+    setBarError("")
+    clearTimeout(barTimer.current)
+    barTimer.current = setTimeout(() => {
+      edits.shift(n).then(
+        () => setBar((b) => (b === n ? null : b)),
+        (err: Error) => {
+          setBar((b) => (b === n ? null : b))
+          setBarError(err.message)
+        },
+      )
+    }, 400)
+  }
+  // The analysis being rewritten for the bar's place: read the scan again until it lands.
+  const rewriting = !!scan?.reportEdits?.shift && scan.aiReport?.status === "GENERATING"
+  useEffect(() => {
+    if (!rewriting) return
+    const t = setInterval(() => {
+      // A failed read is tried again on the next tick.
+      api.get<{ scan: Scan }>(`/api/maps-tracker/scans/${params.scanId}`).then(({ scan: s }) => setScan(s), () => undefined)
+    }, 3000)
+    return () => clearInterval(t)
+  }, [rewriting, params.scanId])
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) {
@@ -148,7 +198,7 @@ export default function ScanReportPage() {
 
   // Its own fetch: the leaderboard is computed on demand, so a slow one never
   // holds up the rest of the report, and a failed one still leaves it readable.
-  const { leaderboard, loading } = useCompetitors(params.scanId, keyword?.id ?? null, hasResults)
+  const { leaderboard, loading } = useCompetitors(params.scanId, keyword?.id ?? null, hasResults, version)
 
   // The map while points are landing — above the early returns, so the hook
   // count never changes between renders.
@@ -162,6 +212,19 @@ export default function ScanReportPage() {
         : null,
     [keyword],
   )
+
+  async function resetEdits() {
+    setResetting(true)
+    try {
+      await edits.reset()
+      setConfirmReset(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't reset the scan.")
+      setConfirmReset(false)
+    } finally {
+      setResetting(false)
+    }
+  }
 
   async function cancelScan() {
     if (!scan) return
@@ -214,7 +277,11 @@ export default function ScanReportPage() {
       </div>
     ) : null
 
+  const canEdit = !!user?.inhouse && hasResults && !isDemo
+
   return (
+    <InlineEditProvider value={canEdit && editing && !shift ? edits.save : null}>
+    <FigureProvider value={scan.reportEdits?.text ?? null}>
     <div className="mt-page mt-report">
       <div className="mt-sheet">
         {isDemo && <DemoBanner createHref={MAPS_TRACKER_CREATE_HREF} subject={DEMO_STORE} />}
@@ -225,6 +292,11 @@ export default function ScanReportPage() {
             <ArrowLeft size={15} /> All scans
           </Link>
           <div className="mt-rbar-acts">
+            {canEdit && (
+              <button type="button" className={editing ? "btn primary sm" : "btn sm"} onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
+                <Pencil size={13} /> {editing ? "Done editing" : "Edit data"}
+              </button>
+            )}
             {hasResults && !isDemo && (
               <button type="button" className="btn sm" onClick={() => setShareOpen(true)} title="A link anyone can open, no account needed">
                 <Share2 size={13} /> {scan.shareToken ? "Shared link" : "Share"}
@@ -249,6 +321,39 @@ export default function ScanReportPage() {
           </div>
         </div>
 
+        {canEdit && editing && (
+          <div className="sticky top-2 z-20 mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-brand/40 bg-brand-soft/95 px-4 py-2.5 text-[13px] shadow-sm backdrop-blur print:hidden">
+            {shift ? (
+              <span className="min-w-0 flex-1">
+                <b className="font-medium">Editing.</b> The ranking bar is moving every ranking, so values can&apos;t be changed now: set it back to{" "}
+                <b className="font-medium">As found</b> to change them, then move it again.
+              </span>
+            ) : (
+              <span className="min-w-0 flex-1">
+                <b className="font-medium">Editing.</b> Click any outlined value to change it, double-click a pin for its rank (while comparing, the
+                compared business&apos;s), or open a pin or a business in the list to edit it. Enter or clicking away saves, Esc cancels. The
+                figures follow the data unless you type them yourself; clear a typed figure to get the worked-out one back.
+              </span>
+            )}
+            {scan.editedAt && (
+              <button type="button" className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground" onClick={() => setConfirmReset(true)}>
+                <RotateCcw size={13} /> Reset to Google&apos;s data
+              </button>
+            )}
+            <button type="button" className="btn primary sm" onClick={() => setEditing(false)}>
+              Done
+            </button>
+            <div className="basis-full">
+              <RankingBar
+                value={shift}
+                onChange={moveRankings}
+                error={barError}
+                note="Measured from what the scan found, so it never adds up. The AI analysis is rewritten for each place; the shared link shows it."
+              />
+            </div>
+          </div>
+        )}
+
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 40 }}>
           <div className="row" style={{ gap: 9 }}>
             {/* Same mark and wordmark as the dashboard sidebar. */}
@@ -256,7 +361,7 @@ export default function ScanReportPage() {
             <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em" }}>FreeSERP</span>
           </div>
           <div className="tiny muted tabular">
-            {new Date(scan.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).toUpperCase()}
+            <Figure k="date" text={new Date(scan.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).toUpperCase()} />
           </div>
         </div>
 
@@ -320,9 +425,16 @@ export default function ScanReportPage() {
           </>
         ) : hasResults ? (
           <>
-            <ScanReport scan={scan} keyword={keyword} leaderboard={leaderboard} leaderboardLoading={loading} />
+            <ScanReport
+              scan={scan}
+              keyword={keyword}
+              leaderboard={leaderboard}
+              leaderboardLoading={loading}
+              onPoint={canEdit && editing && !shift ? edits.point : undefined}
+              version={version}
+            />
             <div className="tiny muted" style={{ marginTop: 40, paddingTop: 18, borderTop: "1px solid var(--border)" }}>
-              Prepared by FreeSERP · every figure measured from the {keyword.scoredPoints} searches above
+              <Figure k={`${keyword.id}:footer`} text={`Prepared by FreeSERP · every figure measured from the ${keyword.scoredPoints} searches above`} />
             </div>
           </>
         ) : null}
@@ -337,7 +449,19 @@ export default function ScanReportPage() {
             onChange={(token) => setScan((s) => (s ? { ...s, shareToken: token } : s))}
           />
         )}
+        <ConfirmDialog
+          open={confirmReset}
+          title="Reset to Google's data?"
+          body="Every edit to this scan is undone: its ranks and results, the businesses' details, typed figures and the AI analysis. The report, its shared link and the client report builder go back to what the scan returned."
+          confirmLabel="Reset"
+          danger
+          busy={resetting}
+          onConfirm={() => void resetEdits()}
+          onClose={() => setConfirmReset(false)}
+        />
       </div>
     </div>
+    </FigureProvider>
+    </InlineEditProvider>
   )
 }

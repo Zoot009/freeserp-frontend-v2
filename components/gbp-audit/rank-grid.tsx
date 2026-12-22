@@ -116,8 +116,8 @@ export function RankGridView({
 const isRank = (r: unknown): r is number | null => r === null || (Number.isInteger(r) && (r as number) >= 1 && (r as number) <= 20)
 const RANK_ERROR = "A rank from 1 to 20"
 
-/** The box a double-clicked pin opens: its rank, saved or left as it was. */
-function RankDialog({ point, title, onSave, onClose }: { point: GridPoint; title: string; onSave: (rank: number | null) => Promise<void>; onClose: () => void }) {
+/** The box a double-clicked pin opens: its rank, saved or left as it was. Also the Maps Tracker report's. */
+export function RankDialog({ point, title, onSave, onClose }: { point: Pick<GridPoint, "rank" | "status">; title: string; onSave: (rank: number | null) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState(point.rank?.toString() ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")

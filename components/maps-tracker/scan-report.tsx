@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { APIProvider } from "@vis.gl/react-google-maps"
 import { ScanMap, type MapPinData } from "./scan-map"
 import { RankLegend } from "./rank-distribution"
@@ -8,11 +8,15 @@ import { CompetitorList } from "./competitor-list"
 import { PointDrawer } from "./point-drawer"
 import { AiAnalysis } from "./ai-analysis"
 import { MILES_TO_METERS, KM_TO_METERS, deriveSpacingMeters, formatDistance } from "./grid"
-import type { CompetitorLeaderboard, CompetitorRow, Scan, ScanKeyword } from "./types"
+import type { CompetitorLeaderboard, CompetitorRow, PointDetail, Scan, ScanKeyword } from "./types"
+import type { PointEdit } from "./scan-edits"
+import { Figure } from "@/components/gbp-audit/inline-edit"
+import { RankDialog } from "@/components/gbp-audit/rank-grid"
+import { pointPlace } from "@/lib/gbp-audit"
 
 const GOOGLE_MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
 
-function Stat({ label, value, acronym }: { label: string; value: string; acronym: string }) {
+function Stat({ label, value, acronym }: { label: string; value: ReactNode; acronym: string }) {
   return (
     <div>
       <div className="tiny" style={{ color: "var(--text-soft)" }}>{label}</div>
@@ -37,6 +41,8 @@ export function ScanReport({
   leaderboard,
   leaderboardLoading,
   scanPath,
+  onPoint,
+  version = 0,
 }: {
   scan: Scan
   keyword: ScanKeyword
@@ -44,9 +50,15 @@ export function ScanReport({
   leaderboardLoading: boolean
   /** The scan's segment in /api/maps-tracker/scans/…: its id, or "shared/<token>" on a shared link. */
   scanPath?: string
+  /** Given while the team edits: a point's rank or list saved (the map's rank dialog, the point drawer). */
+  onPoint?: (pointId: string, body: PointEdit) => Promise<PointDetail>
+  /** Moves on after each edit: an open point reads its list again. */
+  version?: number
 }) {
   const [openPointId, setOpenPointId] = useState<string | null>(null)
   const [comparing, setComparing] = useState<CompetitorRow | null>(null)
+  // The pin whose rank the team is changing (a double-click while editing).
+  const [rankPin, setRankPin] = useState<MapPinData | null>(null)
   const mapRef = useRef<HTMLDivElement | null>(null)
 
   // Everything here is scoped to one keyword: a comparison or an open point
@@ -54,7 +66,13 @@ export function ScanReport({
   useEffect(() => {
     setOpenPointId(null)
     setComparing(null)
+    setRankPin(null)
   }, [keyword.id])
+
+  // A typed figure's key: one report per keyword, so per keyword.
+  const k = (name: string) => `${keyword.id}:${name}`
+  // The compared business as the list has it now: after an edit its ranks have moved.
+  const compared = (comparing && leaderboard?.rows.find((r) => r.key === comparing.key)) ?? comparing
 
   // Esc unwinds nearest-first: the point drawer, then the comparison.
   useEffect(() => {
@@ -84,11 +102,11 @@ export function ScanReport({
    * absent and is drawn as a genuine not-found.
    */
   const rankOverride = useMemo(() => {
-    if (!comparing || !leaderboard) return null
+    if (!compared || !leaderboard) return null
     const m = new Map<string, number | null>()
-    leaderboard.points.forEach((p, idx) => m.set(`${p.row}:${p.col}`, comparing.ranks[idx] ?? null))
+    leaderboard.points.forEach((p, idx) => m.set(`${p.row}:${p.col}`, compared.ranks[idx] ?? null))
     return m
-  }, [comparing, leaderboard])
+  }, [compared, leaderboard])
 
   function compare(row: CompetitorRow | null) {
     setComparing(row)
@@ -105,25 +123,29 @@ export function ScanReport({
       <div style={{ maxWidth: 680, marginBottom: 36 }}>
         <div className="mt-eyebrow" style={{ marginBottom: 10 }}>Google Maps · &ldquo;{keyword.keyword}&rdquo;</div>
         <h2>
-          {keyword.solv != null
-            ? `Top 3 across ${keyword.solv.toFixed(0)}% of the neighbourhood`
-            : "Local ranking across the neighbourhood"}
+          <Figure
+            k={k("headline")}
+            text={keyword.solv != null ? `Top 3 across ${keyword.solv.toFixed(0)}% of the neighbourhood` : "Local ranking across the neighbourhood"}
+          />
         </h2>
         <p className="mt-lede">
-          {scan.location.name}, {scan.location.address}. {keyword.scoredPoints} searches on a {scan.gridSize} × {scan.gridSize} grid,
-          {" "}{radiusInUnit.toFixed(2)}{unitLabel} radius, each one a real Google Maps query from that coordinate.
+          <Figure
+            k={k("lede")}
+            long
+            text={`${scan.location.name}, ${scan.location.address}. ${keyword.scoredPoints} searches on a ${scan.gridSize} × ${scan.gridSize} grid, ${radiusInUnit.toFixed(2)}${unitLabel} radius, each one a real Google Maps query from that coordinate.`}
+          />
         </p>
       </div>
 
       <div className="mt-rstats">
-        <Stat label="Top-3 coverage" value={keyword.solv != null ? `${keyword.solv.toFixed(0)}%` : "—"} acronym="SOLV" />
-        <Stat label="Average rank where found" value={keyword.arp != null ? keyword.arp.toFixed(1) : "—"} acronym="ARP" />
-        <Stat label="Average rank across grid" value={keyword.atrp != null ? keyword.atrp.toFixed(1) : "—"} acronym="ATRP" />
+        <Stat label="Top-3 coverage" value={<Figure k={k("solv")} text={keyword.solv != null ? `${keyword.solv.toFixed(0)}%` : "—"} />} acronym="SOLV" />
+        <Stat label="Average rank where found" value={<Figure k={k("arp")} text={keyword.arp != null ? keyword.arp.toFixed(1) : "—"} />} acronym="ARP" />
+        <Stat label="Average rank across grid" value={<Figure k={k("atrp")} text={keyword.atrp != null ? keyword.atrp.toFixed(1) : "—"} />} acronym="ATRP" />
       </div>
 
-      {comparing && (
+      {compared && (
         <div className="mt-rcompare" role="status">
-          The map shows <b>{comparing.name}</b>&apos;s ranks.
+          The map shows <b>{compared.name}</b>&apos;s ranks.
           <button type="button" className="mt-link" onClick={() => setComparing(null)}>
             Back to yours
           </button>
@@ -153,6 +175,13 @@ export function ScanReport({
               onPinClick={(pin) => {
                 if (pin.status === "SUCCEEDED" && pin.pointId) setOpenPointId(pin.pointId)
               }}
+              // While editing: the pin's rank, or the compared business's there.
+              onPinDoubleClick={
+                onPoint &&
+                ((pin) => {
+                  if (pin.status === "SUCCEEDED" && pin.pointId) setRankPin(pin)
+                })
+              }
               // The grid fills the frame; nobody pans a report.
               framePadding={0.045}
               // The map has the full width with nothing beside it, so the pins
@@ -192,11 +221,12 @@ export function ScanReport({
           Ranked by how often each business lands in the top 3. Open one to compare it on the map.
         </div>
         <CompetitorList
+          figureKey={k("cmp")}
           leaderboard={leaderboard}
           rows={leaderboard?.rows ?? []}
           loading={leaderboardLoading}
           unit={scan.displayUnit}
-          comparingKey={comparing?.key ?? null}
+          comparingKey={compared?.key ?? null}
           onCompare={compare}
         />
       </section>
@@ -209,6 +239,20 @@ export function ScanReport({
           keyword={keyword.keyword}
           unit={scan.displayUnit}
           onClose={() => setOpenPointId(null)}
+          onPoint={onPoint}
+          version={version}
+        />
+      )}
+
+      {onPoint && rankPin?.pointId && (
+        <RankDialog
+          key={rankPin.pointId}
+          point={{ status: "SUCCEEDED", rank: compared ? (rankOverride?.get(`${rankPin.row}:${rankPin.col}`) ?? null) : rankPin.rank }}
+          title={`${compared?.name ?? scan.location.name} · ${pointPlace(rankPin.row, rankPin.col, scan.gridSize)}`}
+          onSave={async (rank) => {
+            await onPoint(rankPin.pointId!, compared ? { key: compared.key, rank } : { rank })
+          }}
+          onClose={() => setRankPin(null)}
         />
       )}
     </>
