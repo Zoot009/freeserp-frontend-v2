@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { GoogleOAuthProvider, useGoogleLogin } from "@react-oauth/google"
-import { Plus, Store, Trash2, X } from "lucide-react"
+import { Inbox, Plus, Store, Trash2, X } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { BASE, day, scoreTone, type Business, type GoogleAccount, type GoogleLocation } from "@/lib/gbp-manager"
@@ -105,9 +105,14 @@ function Manager() {
             Run clients&apos; Google Business Profiles from here: score and plan, reviews and AI replies, posts, photos, performance, profile details and keywords. For the in-house team only.
           </div>
         </div>
-        <button type="button" onClick={() => connect()} disabled={busy} className={btnPrimary + " h-10 shrink-0 px-4"}>
-          {busy ? <Spin on /> : <Plus className="h-4 w-4" aria-hidden />} Connect Google account
-        </button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Link href="/dashboard/gbp-manager/desk" className={btn + " h-10 px-4"}>
+            <Inbox className="h-4 w-4" aria-hidden /> Review desk (no Google access)
+          </Link>
+          <button type="button" onClick={() => connect()} disabled={busy} className={btnPrimary + " h-10 px-4"}>
+            {busy ? <Spin on /> : <Plus className="h-4 w-4" aria-hidden />} Connect Google account
+          </button>
+        </div>
       </div>
 
       <div className="mb-4">
