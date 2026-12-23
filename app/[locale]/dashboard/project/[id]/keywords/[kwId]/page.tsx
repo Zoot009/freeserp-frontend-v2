@@ -27,6 +27,7 @@ import { RANK_TRACKER_CREATE_HREF } from "@/lib/demo/rank-tracker"
 import { SerpDebugPanel } from "@/components/dashboard/serp-debug-panel"
 import { Favicon } from "@/components/favicon"
 import { useEngines, engineOf, DEFAULT_ENGINE } from "@/hooks/use-engines"
+import { toast } from "sonner"
 
 interface Competitor {
   position: number
@@ -149,6 +150,54 @@ function deltaOver(
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000
   const past = history.find((h) => h.position != null && new Date(h.checkedAt).getTime() <= cutoff)
   return past?.position != null ? past.position - current : null
+}
+
+/**
+ * Team only: set the client's position on the latest check. The backend moves
+ * the rivals to make room and rewrites the check, so the keyword list, share
+ * links and reports follow. The next real check replaces it.
+ */
+function PositionEdit({ path, position, onSaved }: { path: string; position: number | null; onSaved: () => Promise<void> }) {
+  const [value, setValue] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  if (value == null) {
+    return (
+      <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={() => setValue(position ? String(position) : "")}>
+        Edit position
+      </button>
+    )
+  }
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      await api.patch(path, { position: Number(value) })
+      await onSaved()
+      setValue(null)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save the position")
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <form onSubmit={save} style={{ display: "inline-flex", gap: 6, alignItems: "center", marginLeft: 8 }}>
+      <input
+        className="input"
+        type="number"
+        min={1}
+        max={100}
+        required
+        autoFocus
+        aria-label="Your site's position"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        style={{ width: 72, height: 28 }}
+      />
+      <button className="btn primary sm" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
+      <button type="button" className="btn sm" onClick={() => setValue(null)}>Cancel</button>
+    </form>
+  )
 }
 
 type Tab = "overview" | "serp" | "aio" | "history"
@@ -501,6 +550,14 @@ export default function KeywordDetailPage() {
   )
 
   const inFlight = data.inFlightStatus === "PENDING" || data.inFlightStatus === "PROCESSING"
+  const canEditPosition = !!user?.inhouse && projectId !== DEMO_ID && latestCheck?.status === "COMPLETED"
+  // Reload, and open the SERP list on the page the client moved to.
+  const reload = async () => {
+    const d = await fetchDetail()
+    if (!d) return
+    serpPageInit.current = null
+    setData(d)
+  }
 
   return (
     <div className="page">
@@ -1030,6 +1087,13 @@ export default function KeywordDetailPage() {
                     <span className="muted">
                       Your site wasn&apos;t found in the top {notFoundDepth} for this keyword.
                     </span>
+                  )}
+                  {canEditPosition && (
+                    <PositionEdit
+                      path={`/api/projects/${projectId}/keywords/${kwId}/position`}
+                      position={latestCheck?.position ?? null}
+                      onSaved={reload}
+                    />
                   )}
                 </div>
               )}
