@@ -37,6 +37,7 @@ function Manager() {
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState<GoogleAccount | null>(null)
   const [editing, setEditing] = useState<Client | "new" | null>(null)
+  const [picking, setPicking] = useState<Business | null>(null)
 
   const load = useCallback(() => {
     setError("")
@@ -89,15 +90,6 @@ function Manager() {
     }
   }
 
-  const setClient = async (b: Business, clientId: string) => {
-    try {
-      await api.patch(`${BASE}/businesses/${b.id}/client`, { clientId: clientId || null })
-      load()
-    } catch (e) {
-      setError(errorReason(e, "The client couldn't be changed."))
-    }
-  }
-
   if (loading) return null
   if (!user?.inhouse) {
     return (
@@ -134,6 +126,7 @@ function Manager() {
 
       {adding && <AddBusiness account={adding} clients={clients} onClose={() => setAdding(null)} onAdded={load} />}
       {editing && <ClientDialog client={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={load} />}
+      {picking && <PickClientDialog business={picking} clients={clients} onClose={() => setPicking(null)} onSaved={load} />}
 
       <section className={card + " mb-4"}>
         <h2 className="mb-2 text-[15px] font-semibold">Google accounts</h2>
@@ -230,19 +223,10 @@ function Manager() {
                     </td>
                     <td className={TD}>
                       <span className="flex items-center gap-1.5">
-                        <select
-                          value={b.clientId ?? ""}
-                          onChange={(e) => setClient(b, e.target.value)}
-                          aria-label={`Client of ${b.name}`}
-                          className="h-8 max-w-[160px] rounded-lg border border-border bg-background px-2 text-[13px]"
-                        >
-                          <option value="">No client</option>
-                          {clients.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
+                        {b.client ? <span className="max-w-[160px] truncate font-medium">{b.client.name}</span> : <span className="text-muted-foreground">No client</span>}
+                        <button type="button" onClick={() => setPicking(b)} className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Change the client of ${b.name}`}>
+                          <Pencil className="h-3.5 w-3.5" aria-hidden />
+                        </button>
                         {b.client?.fiverrUrl && (
                           <a href={b.client.fiverrUrl} target="_blank" rel="noreferrer" className="text-brand" aria-label={`${b.client.name} on Fiverr`}>
                             <ExternalLink className="h-4 w-4" aria-hidden />
@@ -322,6 +306,113 @@ function ClientDialog({ client, onClose, onSaved }: { client: Client | null; onC
             </button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Pick a business's client: search the clients, or add a new one and give it the business in one go. */
+function PickClientDialog({ business, clients, onClose, onSaved }: { business: Business; clients: Client[]; onClose: () => void; onSaved: () => void }) {
+  const [q, setQ] = useState("")
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState("")
+  const [fiverrUrl, setFiverrUrl] = useState("")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+  const needle = q.trim().toLowerCase()
+  const shown = needle ? clients.filter((c) => c.name.toLowerCase().includes(needle)) : clients
+
+  const assign = async (clientId: string | null) => {
+    setBusy(true)
+    setError("")
+    try {
+      await api.patch(`${BASE}/businesses/${business.id}/client`, { clientId })
+      onSaved()
+      onClose()
+    } catch (err) {
+      setError(errorReason(err, "The client couldn't be changed."))
+      setBusy(false)
+    }
+  }
+
+  const addAndAssign = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return setError("Enter the client's name.")
+    setBusy(true)
+    setError("")
+    try {
+      const c = await api.post<Client>(`${BASE}/clients`, { name: name.trim().slice(0, 80), fiverrUrl: fiverrUrl.trim() })
+      await assign(c.id)
+    } catch (err) {
+      setError(errorReason(err, "The client couldn't be saved."))
+      setBusy(false)
+    }
+  }
+
+  const row = "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-muted disabled:opacity-50"
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Client of {business.name}</DialogTitle>
+          <DialogDescription>With a client, the business shows on the review desk under the client&apos;s name.</DialogDescription>
+        </DialogHeader>
+        {adding ? (
+          <form onSubmit={addAndAssign} noValidate className="grid gap-3">
+            <div>
+              <label htmlFor="pick-name" className={label}>
+                Client name
+              </label>
+              <input id="pick-name" className={input} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus />
+            </div>
+            <div>
+              <label htmlFor="pick-fiverr" className={label}>
+                Fiverr link (optional)
+              </label>
+              <input id="pick-fiverr" className={input} value={fiverrUrl} onChange={(e) => setFiverrUrl(e.target.value)} maxLength={500} placeholder="https://www.fiverr.com/…" />
+            </div>
+            <ErrorLine>{error}</ErrorLine>
+            <DialogFooter>
+              <button type="button" className={btn} onClick={() => setAdding(false)} disabled={busy}>
+                Back
+              </button>
+              <button type="submit" className={btnPrimary + " px-4"} disabled={busy}>
+                <Spin on={busy} /> Add and assign
+              </button>
+            </DialogFooter>
+          </form>
+        ) : (
+          <div className="grid gap-2">
+            <input className={input} placeholder="Search clients" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search clients" />
+            <ErrorLine>{error}</ErrorLine>
+            <div className="max-h-[45vh] overflow-y-auto">
+              {business.clientId && (
+                <button type="button" className={row + " text-muted-foreground"} onClick={() => assign(null)} disabled={busy}>
+                  <X className="h-4 w-4" aria-hidden /> No client
+                </button>
+              )}
+              {shown.map((c) => (
+                <button type="button" key={c.id} className={row} onClick={() => assign(c.id)} disabled={busy || c.id === business.clientId}>
+                  <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                  <span className="text-xs text-muted-foreground">{c.id === business.clientId ? "Current" : `${c._count.businesses} business${c._count.businesses === 1 ? "" : "es"}`}</span>
+                </button>
+              ))}
+              {shown.length === 0 && <p className="px-2.5 py-2 text-[13px] text-muted-foreground">{clients.length ? "No client matches." : "No clients yet."}</p>}
+            </div>
+            <button
+              type="button"
+              className={btn + " justify-center"}
+              onClick={() => {
+                setName(q.trim())
+                setAdding(true)
+              }}
+              disabled={busy}
+            >
+              <Plus className="h-4 w-4" aria-hidden /> New client
+            </button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )
