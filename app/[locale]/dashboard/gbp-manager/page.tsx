@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { GoogleOAuthProvider, useGoogleLogin } from "@react-oauth/google"
-import { Inbox, Plus, Store, Trash2, X } from "lucide-react"
+import { ExternalLink, Inbox, Pencil, Plus, Store, Trash2, X } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
-import { BASE, day, scoreTone, type Business, type GoogleAccount, type GoogleLocation } from "@/lib/gbp-manager"
-import { ErrorLine, Loading, Spin, btn, btnPrimary, card, input } from "@/components/gbp-manager/ui"
+import { BASE, day, scoreTone, type Business, type Client, type GoogleAccount, type GoogleLocation } from "@/lib/gbp-manager"
+import { ErrorLine, Loading, Spin, btn, btnPrimary, card, input, label } from "@/components/gbp-manager/ui"
 
 const BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage"
 const TH = "border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground"
@@ -31,16 +31,18 @@ function Manager() {
   const { user, loading } = useAuth()
   const [accounts, setAccounts] = useState<GoogleAccount[] | null>(null)
   const [businesses, setBusinesses] = useState<Business[] | null>(null)
+  const [clients, setClients] = useState<Client[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState<GoogleAccount | null>(null)
 
   const load = useCallback(() => {
     setError("")
-    Promise.all([api.get<GoogleAccount[]>(`${BASE}/accounts`), api.get<Business[]>(`${BASE}/businesses`)]).then(
-      ([a, b]) => {
+    Promise.all([api.get<GoogleAccount[]>(`${BASE}/accounts`), api.get<Business[]>(`${BASE}/businesses`), api.get<Client[]>(`${BASE}/clients`)]).then(
+      ([a, b, c]) => {
         setAccounts(a)
         setBusinesses(b)
+        setClients(c)
       },
       (e) => {
         setError(errorReason(e, "The Business Profile Manager couldn't be loaded."))
@@ -85,6 +87,30 @@ function Manager() {
     }
   }
 
+  const setClient = async (b: Business, clientId: string) => {
+    try {
+      await api.patch(`${BASE}/businesses/${b.id}/client`, { clientId: clientId || null })
+      load()
+    } catch (e) {
+      setError(errorReason(e, "The client couldn't be changed."))
+    }
+  }
+
+  // ponytail: prompt() like the desk's rename; a form if clients get more fields.
+  const editClient = async (c?: Client) => {
+    const name = prompt("Client name", c?.name ?? "")?.trim()
+    if (!name) return
+    const fiverrUrl = prompt("Client's Fiverr link (leave blank for none)", c?.fiverrUrl ?? "")
+    if (fiverrUrl === null) return
+    try {
+      if (c) await api.patch(`${BASE}/clients/${c.id}`, { name: name.slice(0, 80), fiverrUrl: fiverrUrl.trim() })
+      else await api.post(`${BASE}/clients`, { name: name.slice(0, 80), fiverrUrl: fiverrUrl.trim() })
+      load()
+    } catch (e) {
+      setError(errorReason(e, "The client couldn't be saved."))
+    }
+  }
+
   if (loading) return null
   if (!user?.inhouse) {
     return (
@@ -119,7 +145,7 @@ function Manager() {
         <ErrorLine>{error}</ErrorLine>
       </div>
 
-      {adding && <AddBusiness account={adding} onClose={() => setAdding(null)} onAdded={load} />}
+      {adding && <AddBusiness account={adding} clients={clients} onClose={() => setAdding(null)} onAdded={load} />}
 
       <section className={card + " mb-4"}>
         <h2 className="mb-2 text-[15px] font-semibold">Google accounts</h2>
@@ -151,6 +177,39 @@ function Manager() {
         )}
       </section>
 
+      <section className={card + " mb-4"}>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-semibold">Clients</h2>
+          <button type="button" className={btn} onClick={() => editClient()}>
+            <Plus className="h-4 w-4" aria-hidden /> Add client
+          </button>
+        </div>
+        {clients.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">None yet. Add one here, or when you add a business. One client can own several businesses.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {clients.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-[13px]">
+                <span className="font-medium">{c.name}</span>
+                <span className="text-muted-foreground">
+                  {c._count.businesses} business{c._count.businesses === 1 ? "" : "es"}
+                </span>
+                <span className="ml-auto flex gap-2">
+                  {c.fiverrUrl && (
+                    <a href={c.fiverrUrl} target="_blank" rel="noreferrer" className={btn}>
+                      <ExternalLink className="h-4 w-4" aria-hidden /> Fiverr
+                    </a>
+                  )}
+                  <button type="button" className={btn + " px-2.5"} onClick={() => editClient(c)} aria-label={`Edit ${c.name}`}>
+                    <Pencil className="h-4 w-4" aria-hidden />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section className="rounded-2xl border border-border bg-card">
         <h2 className="px-4 pt-4 text-[15px] font-semibold">Businesses</h2>
         {!businesses ? (
@@ -165,6 +224,7 @@ function Manager() {
               <thead>
                 <tr>
                   <th className={TH}>Business</th>
+                  <th className={TH}>Client</th>
                   <th className={TH}>Category</th>
                   <th className={TH}>Google Score</th>
                   <th className={TH}>Rating</th>
@@ -179,6 +239,28 @@ function Manager() {
                         {b.name}
                       </Link>
                       {b.city && <div className="text-xs text-muted-foreground">{b.city}</div>}
+                    </td>
+                    <td className={TD}>
+                      <span className="flex items-center gap-1.5">
+                        <select
+                          value={b.clientId ?? ""}
+                          onChange={(e) => setClient(b, e.target.value)}
+                          aria-label={`Client of ${b.name}`}
+                          className="h-8 max-w-[160px] rounded-lg border border-border bg-background px-2 text-[13px]"
+                        >
+                          <option value="">No client</option>
+                          {clients.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        {b.client?.fiverrUrl && (
+                          <a href={b.client.fiverrUrl} target="_blank" rel="noreferrer" className="text-brand" aria-label={`${b.client.name} on Fiverr`}>
+                            <ExternalLink className="h-4 w-4" aria-hidden />
+                          </a>
+                        )}
+                      </span>
                     </td>
                     <td className={TD}>{b.category || "—"}</td>
                     <td className={`${TD} font-semibold ${b.lastAuditAt ? scoreTone(b.googleScore) : "text-muted-foreground"}`}>{b.lastAuditAt ? `${b.googleScore}/100` : "—"}</td>
@@ -195,14 +277,19 @@ function Manager() {
   )
 }
 
-/** The businesses on one Google account, searchable and paged; one click connects one. */
-function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; onClose: () => void; onAdded: () => void }) {
+/** The businesses on one Google account, searchable and paged; one click connects one, or tick several and add them in one go. */
+function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAccount; clients: Client[]; onClose: () => void; onAdded: () => void }) {
   const [q, setQ] = useState("")
   const [items, setItems] = useState<GoogleLocation[] | null>(null)
   const [next, setNext] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState<string | null>(null)
   const [more, setMore] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  // The client the added businesses go under: "" none, "new" one typed in below, else a client's id.
+  const [clientId, setClientId] = useState("")
+  const [newName, setNewName] = useState("")
+  const [newFiverr, setNewFiverr] = useState("")
 
   const fetchPage = useCallback(
     (search: string, cursor?: string) =>
@@ -213,6 +300,7 @@ function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; on
   useEffect(() => {
     let live = true
     setItems(null)
+    setPicked(new Set())
     setError("")
     const t = setTimeout(() => {
       fetchPage(q).then(
@@ -248,19 +336,70 @@ function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; on
     }
   }
 
+  // The chosen client's id, saving a new one first (once: it then stays picked); null when it couldn't be saved.
+  const clientFor = async (): Promise<string | undefined | null> => {
+    if (clientId !== "new") return clientId || undefined
+    if (!newName.trim()) {
+      setError("Enter the new client's name, or pick No client.")
+      return null
+    }
+    try {
+      const c = await api.post<Client>(`${BASE}/clients`, { name: newName.trim().slice(0, 80), fiverrUrl: newFiverr.trim() })
+      setClientId(c.id)
+      onAdded()
+      return c.id
+    } catch (e) {
+      setError(errorReason(e, "The client couldn't be saved."))
+      return null
+    }
+  }
+
+  // Connects one business; false (with the reason shown) when it fails.
+  const connectOne = async (l: GoogleLocation, client: string | undefined) => {
+    try {
+      await api.post(`${BASE}/businesses`, { accountId: account.id, googleAccount: l.googleAccount, googleLocation: l.googleLocation, clientId: client })
+      setItems((old) => old?.map((o) => (o.googleLocation === l.googleLocation ? { ...o, connected: true } : o)) ?? null)
+      setPicked((old) => {
+        const n = new Set(old)
+        n.delete(l.googleLocation)
+        return n
+      })
+      return true
+    } catch (e) {
+      setError(errorReason(e, `${l.name} couldn't be added.`))
+      return false
+    }
+  }
+
   const add = async (l: GoogleLocation) => {
     setBusy(l.googleLocation)
     setError("")
-    try {
-      await api.post(`${BASE}/businesses`, { accountId: account.id, googleAccount: l.googleAccount, googleLocation: l.googleLocation })
-      setItems((old) => old?.map((o) => (o.googleLocation === l.googleLocation ? { ...o, connected: true } : o)) ?? null)
-      onAdded()
-    } catch (e) {
-      setError(errorReason(e, "This business couldn't be added."))
-    } finally {
-      setBusy(null)
-    }
+    const client = await clientFor()
+    if (client !== null && (await connectOne(l, client))) onAdded()
+    setBusy(null)
   }
+
+  // One after another, so a failure names its business and the rest still go in.
+  const addPicked = async () => {
+    setBusy("picked")
+    setError("")
+    const client = await clientFor()
+    if (client !== null) {
+      for (const l of items?.filter((o) => picked.has(o.googleLocation)) ?? []) await connectOne(l, client)
+      onAdded()
+    }
+    setBusy(null)
+  }
+
+  const open = items?.filter((l) => !l.connected) ?? []
+  const allPicked = open.length > 0 && open.every((l) => picked.has(l.googleLocation))
+  const toggle = (id: string) =>
+    setPicked((old) => {
+      const n = new Set(old)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" role="dialog" aria-modal aria-label="Add a business">
@@ -274,6 +413,26 @@ function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; on
             <X className="h-5 w-5" />
           </button>
         </div>
+        <div className="mb-3 rounded-xl border border-border p-3">
+          <label htmlFor="add-client" className={label}>
+            Client (owns the businesses you add)
+          </label>
+          <select id="add-client" value={clientId} onChange={(e) => setClientId(e.target.value)} disabled={!!busy} className={input}>
+            <option value="">No client</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            <option value="new">+ New client…</option>
+          </select>
+          {clientId === "new" && (
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <input className={input} placeholder="Client name" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={80} aria-label="New client name" />
+              <input className={input} placeholder="Fiverr link (optional)" value={newFiverr} onChange={(e) => setNewFiverr(e.target.value)} maxLength={500} aria-label="New client's Fiverr link" />
+            </div>
+          )}
+        </div>
         <input className={input} placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         <div className="mt-3 max-h-[55vh] overflow-y-auto">
           <ErrorLine>{error}</ErrorLine>
@@ -283,8 +442,34 @@ function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; on
             !error && <p className="py-2 text-[13px] text-muted-foreground">No businesses found on this Google account.</p>
           ) : (
             <ul className="divide-y divide-border">
+              {open.length > 1 && (
+                <li className="py-2 text-[13px]">
+                  <label className="flex cursor-pointer items-center gap-3 font-medium">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4"
+                      checked={allPicked}
+                      disabled={!!busy}
+                      onChange={() => setPicked(allPicked ? new Set() : new Set(open.map((l) => l.googleLocation)))}
+                    />
+                    Select all shown
+                  </label>
+                </li>
+              )}
               {items.map((l) => (
                 <li key={l.googleLocation} className="flex items-center gap-3 py-2.5 text-[13px]">
+                  {l.connected ? (
+                    <span className="w-4 shrink-0" />
+                  ) : (
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 shrink-0"
+                      checked={picked.has(l.googleLocation)}
+                      disabled={!!busy}
+                      onChange={() => toggle(l.googleLocation)}
+                      aria-label={`Select ${l.name}`}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">{l.name}</div>
                     <div className="truncate text-xs text-muted-foreground">
@@ -309,6 +494,16 @@ function AddBusiness({ account, onClose, onAdded }: { account: GoogleAccount; on
             </button>
           )}
         </div>
+        {picked.size > 0 && (
+          <div className="mt-3 flex items-center justify-end gap-2 border-t border-border pt-3">
+            <button type="button" className={btn} disabled={!!busy} onClick={() => setPicked(new Set())}>
+              Clear
+            </button>
+            <button type="button" className={btnPrimary + " px-4"} disabled={!!busy} onClick={addPicked}>
+              <Spin on={busy === "picked"} /> Add selected ({picked.size})
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

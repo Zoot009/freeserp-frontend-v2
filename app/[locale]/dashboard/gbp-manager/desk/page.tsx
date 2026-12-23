@@ -29,6 +29,7 @@ type DeskBusiness = {
   counts: Partial<Record<Status, number>>
   postCount: number
   checking: boolean
+  client: { fiverrUrl: string | null } | null
 }
 type DeskReview = {
   id: string
@@ -41,7 +42,7 @@ type DeskReview = {
   reply: string | null
   status: Status
   statusAt: string | null
-  business: { clientName: string; name: string; city: string | null; mapsUrl: string | null }
+  business: { clientName: string; name: string; city: string | null; mapsUrl: string | null; client: { fiverrUrl: string | null } | null }
 }
 type GooglePost = { publishedAt: string | null; text: string | null; url: string | null; image: string | null; links: { title: string | null; url: string }[] }
 
@@ -323,6 +324,11 @@ function ClientItem({
               <ExternalLink className="h-4 w-4" aria-hidden />
             </a>
           )}
+          {b.client?.fiverrUrl && (
+            <a href={b.client.fiverrUrl} target="_blank" rel="noreferrer" className={btn} aria-label={`${b.clientName} on Fiverr`}>
+              <ExternalLink className="h-4 w-4" aria-hidden /> Fiverr
+            </a>
+          )}
           <button type="button" className={btn} onClick={check} disabled={b.checking}>
             <RefreshCw className="h-4 w-4" aria-hidden /> Check now
           </button>
@@ -519,11 +525,18 @@ function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
         <span className="font-medium">{r.authorName ?? "A Google user"}</span>
         <span className="text-xs text-muted-foreground">{r.postedAt ? day(r.postedAt) : ""}</span>
         {fresh && <span className="rounded bg-brand px-1.5 py-px text-[11px] font-semibold text-white">New</span>}
-        {r.business.mapsUrl && (
-          <a href={r.business.mapsUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden /> On Google
-          </a>
-        )}
+        <span className="ml-auto flex gap-3">
+          {r.business.client?.fiverrUrl && (
+            <a href={r.business.client.fiverrUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Client on Fiverr
+            </a>
+          )}
+          {r.business.mapsUrl && (
+            <a href={r.business.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> On Google
+            </a>
+          )}
+        </span>
       </header>
       {r.text ? <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed">{r.text}</p> : <p className="mt-2 text-xs italic text-muted-foreground">Stars only, no comment.</p>}
       {r.ownerAnswer && (

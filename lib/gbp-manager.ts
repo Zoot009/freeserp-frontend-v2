@@ -8,6 +8,9 @@ export const LANGUAGE_LABEL: Record<Language, string> = { en: "English", hi: "Hi
 
 export type GoogleAccount = { id: string; googleEmail: string; createdAt: string; _count: { businesses: number } }
 
+/** Who owns businesses here (one client, several businesses), with a Fiverr link to reach them. */
+export type Client = { id: string; name: string; fiverrUrl: string | null; _count: { businesses: number } }
+
 export type Business = {
   id: string
   accountId: string
@@ -23,6 +26,8 @@ export type Business = {
   lastAuditAt: string | null
   about: About | null
   account?: { googleEmail: string } | null
+  clientId: string | null
+  client?: { id: string; name: string; fiverrUrl: string | null } | null
 }
 
 export type GoogleLocation = {
