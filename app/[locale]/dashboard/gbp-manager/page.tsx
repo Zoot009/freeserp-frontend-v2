@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { GoogleOAuthProvider, useGoogleLogin } from "@react-oauth/google"
 import { ExternalLink, Inbox, Pencil, Plus, Store, Trash2, X } from "lucide-react"
@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { BASE, day, scoreTone, type Business, type Client, type GoogleAccount, type GoogleLocation } from "@/lib/gbp-manager"
 import { ErrorLine, Loading, Spin, btn, btnPrimary, card, input, label } from "@/components/gbp-manager/ui"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 const BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage"
 const TH = "border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground"
@@ -35,6 +36,7 @@ function Manager() {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState<GoogleAccount | null>(null)
+  const [editing, setEditing] = useState<Client | "new" | null>(null)
 
   const load = useCallback(() => {
     setError("")
@@ -96,21 +98,6 @@ function Manager() {
     }
   }
 
-  // ponytail: prompt() like the desk's rename; a form if clients get more fields.
-  const editClient = async (c?: Client) => {
-    const name = prompt("Client name", c?.name ?? "")?.trim()
-    if (!name) return
-    const fiverrUrl = prompt("Client's Fiverr link (leave blank for none)", c?.fiverrUrl ?? "")
-    if (fiverrUrl === null) return
-    try {
-      if (c) await api.patch(`${BASE}/clients/${c.id}`, { name: name.slice(0, 80), fiverrUrl: fiverrUrl.trim() })
-      else await api.post(`${BASE}/clients`, { name: name.slice(0, 80), fiverrUrl: fiverrUrl.trim() })
-      load()
-    } catch (e) {
-      setError(errorReason(e, "The client couldn't be saved."))
-    }
-  }
-
   if (loading) return null
   if (!user?.inhouse) {
     return (
@@ -146,6 +133,7 @@ function Manager() {
       </div>
 
       {adding && <AddBusiness account={adding} clients={clients} onClose={() => setAdding(null)} onAdded={load} />}
+      {editing && <ClientDialog client={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={load} />}
 
       <section className={card + " mb-4"}>
         <h2 className="mb-2 text-[15px] font-semibold">Google accounts</h2>
@@ -180,7 +168,7 @@ function Manager() {
       <section className={card + " mb-4"}>
         <div className="mb-2 flex items-center justify-between gap-3">
           <h2 className="text-[15px] font-semibold">Clients</h2>
-          <button type="button" className={btn} onClick={() => editClient()}>
+          <button type="button" className={btn} onClick={() => setEditing("new")}>
             <Plus className="h-4 w-4" aria-hidden /> Add client
           </button>
         </div>
@@ -200,7 +188,7 @@ function Manager() {
                       <ExternalLink className="h-4 w-4" aria-hidden /> Fiverr
                     </a>
                   )}
-                  <button type="button" className={btn + " px-2.5"} onClick={() => editClient(c)} aria-label={`Edit ${c.name}`}>
+                  <button type="button" className={btn + " px-2.5"} onClick={() => setEditing(c)} aria-label={`Edit ${c.name}`}>
                     <Pencil className="h-4 w-4" aria-hidden />
                   </button>
                 </span>
@@ -274,6 +262,68 @@ function Manager() {
         )}
       </section>
     </div>
+  )
+}
+
+/** Add a client, or change one's name or Fiverr link. */
+function ClientDialog({ client, onClose, onSaved }: { client: Client | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(client?.name ?? "")
+  const [fiverrUrl, setFiverrUrl] = useState(client?.fiverrUrl ?? "")
+  const [error, setError] = useState("")
+  const [busy, setBusy] = useState(false)
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return setError("Enter the client's name.")
+    setBusy(true)
+    setError("")
+    try {
+      const body = { name: name.trim().slice(0, 80), fiverrUrl: fiverrUrl.trim() }
+      if (client) await api.patch(`${BASE}/clients/${client.id}`, body)
+      else await api.post(`${BASE}/clients`, body)
+      onSaved()
+      onClose()
+    } catch (err) {
+      setError(errorReason(err, "The client couldn't be saved."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={save} noValidate>
+          <DialogHeader>
+            <DialogTitle>{client ? "Edit client" : "Add client"}</DialogTitle>
+            <DialogDescription>One client can own several businesses. The name shows on the review desk too.</DialogDescription>
+          </DialogHeader>
+          <div className="my-4 grid gap-3">
+            <div>
+              <label htmlFor="client-name" className={label}>
+                Client name
+              </label>
+              <input id="client-name" className={input} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="e.g. Delta Express (Rahul)" autoFocus />
+            </div>
+            <div>
+              <label htmlFor="client-fiverr" className={label}>
+                Fiverr link (optional)
+              </label>
+              <input id="client-fiverr" className={input} value={fiverrUrl} onChange={(e) => setFiverrUrl(e.target.value)} maxLength={500} placeholder="https://www.fiverr.com/…" />
+            </div>
+            <ErrorLine>{error}</ErrorLine>
+          </div>
+          <DialogFooter>
+            <button type="button" className={btn} onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className={btnPrimary + " px-4"} disabled={busy}>
+              <Spin on={busy} /> {client ? "Save" : "Add client"}
+            </button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
