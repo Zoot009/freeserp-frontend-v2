@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { ArrowLeft, ChevronDown, ExternalLink, Inbox, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from "lucide-react"
+import { ArrowLeft, CheckCircle2, ChevronDown, ExternalLink, Inbox, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { BASE, day } from "@/lib/gbp-manager"
@@ -30,6 +30,10 @@ type DeskBusiness = {
   postCount: number
   checking: boolean
   client: { fiverrUrl: string | null } | null
+  /** Also connected in the manager with Google access: replies can be posted from here. */
+  canPost: boolean
+  /** New reviews to do and Google posts the team hasn't dealt with yet. */
+  unseen: { reviews: number; posts: number }
 }
 type DeskReview = {
   id: string
@@ -39,12 +43,14 @@ type DeskReview = {
   text: string | null
   postedAt: string | null
   ownerAnswer: string | null
+  reviewUrl: string | null
+  seenAt: string | null
   reply: string | null
   status: Status
   statusAt: string | null
   business: { clientName: string; name: string; city: string | null; mapsUrl: string | null; client: { fiverrUrl: string | null } | null }
 }
-type GooglePost = { publishedAt: string | null; text: string | null; url: string | null; image: string | null; links: { title: string | null; url: string }[] }
+type GooglePost = { publishedAt: string | null; text: string | null; url: string | null; image: string | null; links: { title: string | null; url: string }[]; unseen: boolean }
 
 const STEPS: { key: Status; label: string }[] = [
   { key: "NEW", label: "To do" },
@@ -53,7 +59,6 @@ const STEPS: { key: Status; label: string }[] = [
   { key: "POSTED", label: "Posted" },
 ]
 const PAGE = 5
-const WEEK = 7 * 24 * 60 * 60 * 1000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const stepLabel = (s: Status) => STEPS.find((x) => x.key === s)!.label
 
@@ -301,6 +306,9 @@ function ClientItem({
           <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${inTab ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground"}`}>
             {inTab} {stepLabel(tab).toLowerCase()}
           </span>
+          {b.unseen.reviews + b.unseen.posts > 0 && (
+            <span className="shrink-0 rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">{b.unseen.reviews + b.unseen.posts} new</span>
+          )}
         </button>
         <span className="text-xs text-muted-foreground">
           {b.checking ? (
@@ -351,7 +359,7 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
         {(
           [
             ["reviews", `Reviews: ${stepLabel(tab).toLowerCase()} (${b.counts[tab] ?? 0})`],
-            ["posts", `Google posts (${b.postCount})`],
+            ["posts", `Google posts (${b.postCount})${b.unseen.posts ? ` · ${b.unseen.posts} new` : ""}`],
           ] as const
         ).map(([key, text]) => (
           <button
@@ -366,7 +374,7 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
           </button>
         ))}
       </div>
-      {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} />}
+      {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} onChanged={onChanged} />}
     </div>
   )
 }
@@ -432,6 +440,7 @@ function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCha
           <ReviewCard
             key={r.id}
             r={r}
+            canPost={b.canPost}
             onMoved={() => {
               list.drop((x) => x.id === r.id)
               void onChanged()
@@ -444,8 +453,15 @@ function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCha
   )
 }
 
-function PostList({ b }: { b: DeskBusiness }) {
+function PostList({ b, onChanged }: { b: DeskBusiness; onChanged: () => Promise<void> }) {
   const list = usePaged<GooglePost>(`${BASE}/desk/${b.id}/posts`, "posts", null, b.checkedAt ?? "")
+  const hasNew = !!b.unseen.posts
+  // Opening the posts is all there is to do with them: they stop counting as new (the New marks stay for this look).
+  useEffect(() => {
+    if (!hasNew) return
+    api.post(`${BASE}/desk/${b.id}/posts/seen`, {}).then(onChanged, () => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
+  }, [b.id])
   if (!list.items) return <Loading />
   return (
     <div className="space-y-3">
@@ -462,6 +478,7 @@ function PostList({ b }: { b: DeskBusiness }) {
             <div className="min-w-0 flex-1 text-[13px]">
               <div className="mb-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
                 <span>{p.publishedAt ? day(p.publishedAt) : "Date not shown"}</span>
+                {p.unseen && <span className="rounded bg-brand px-1.5 py-px text-[11px] font-semibold text-white">New</span>}
                 {p.url && (
                   <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand hover:underline">
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden /> On Google
@@ -478,16 +495,27 @@ function PostList({ b }: { b: DeskBusiness }) {
   )
 }
 
-function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
+function ReviewCard({ r, canPost, onMoved }: { r: DeskReview; canPost: boolean; onMoved: () => void }) {
   const [reply, setReply] = useState(r.reply ?? "")
-  const [busy, setBusy] = useState<"" | "draft" | Status>("")
+  const [busy, setBusy] = useState<"" | "draft" | "post" | Status>("")
+  const [confirming, setConfirming] = useState(false)
+  // After Post on Google: whether Google shows the reply when read back, and where to see it.
+  const [posted, setPosted] = useState<{ confirmed: boolean; url: string } | null>(null)
+  // New until the team does anything with it; the server records that on the same actions.
+  const [seen, setSeen] = useState(!!r.seenAt)
+  const touch = () => {
+    if (seen) return
+    setSeen(true)
+    void api.post(`${BASE}/desk-reviews/${r.id}/seen`, {}).catch(() => undefined)
+  }
   const [error, setError] = useState("")
-  const fresh = r.status === "NEW" && r.postedAt && Date.now() - new Date(r.postedAt).getTime() < WEEK
+  const fresh = r.status === "NEW" && !seen
 
   useEffect(() => setReply(r.reply ?? ""), [r.reply])
 
   const save = async () => {
     if (reply === (r.reply ?? "")) return
+    setSeen(true)
     try {
       await api.patch(`${BASE}/desk-reviews/${r.id}`, { reply })
     } catch (e) {
@@ -495,6 +523,7 @@ function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
     }
   }
   const draft = async () => {
+    setSeen(true)
     setBusy("draft")
     setError("")
     try {
@@ -506,7 +535,21 @@ function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
       setBusy("")
     }
   }
+  const post = async () => {
+    setSeen(true)
+    setBusy("post")
+    setError("")
+    try {
+      setPosted(await api.post<{ confirmed: boolean; url: string }>(`${BASE}/desk-reviews/${r.id}/post`, { text: reply }))
+      setConfirming(false)
+    } catch (e) {
+      setError(errorReason(e, "The reply couldn't be posted on Google."))
+    } finally {
+      setBusy("")
+    }
+  }
   const move = async (status: Status) => {
+    setSeen(true)
     setBusy(status)
     setError("")
     try {
@@ -531,9 +574,9 @@ function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
               <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Client on Fiverr
             </a>
           )}
-          {r.business.mapsUrl && (
-            <a href={r.business.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> On Google
+          {(r.reviewUrl || r.business.mapsUrl) && (
+            <a href={(r.reviewUrl || r.business.mapsUrl)!} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> {r.reviewUrl ? "This review on Google" : "On Google"}
             </a>
           )}
         </span>
@@ -550,12 +593,47 @@ function ReviewCard({ r, onMoved }: { r: DeskReview; onMoved: () => void }) {
         <div className="mt-3 space-y-2">
           <textarea value={reply} onChange={(e) => setReply(e.target.value)} onBlur={save} rows={5} maxLength={4096} className={textarea + " text-[13px] leading-relaxed"} aria-label="Reply" />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <CopyButton text={forClient(r, reply)} label="Copy for client" />
-            <CopyButton text={reply} label="Copy reply only" />
+            <span onClickCapture={touch} className="contents">
+              <CopyButton text={forClient(r, reply)} label="Copy for client" />
+              <CopyButton text={reply} label="Copy reply only" />
+            </span>
             <button type="button" onClick={draft} disabled={!!busy} className="inline-flex items-center gap-1.5 text-xs font-medium text-brand hover:underline disabled:opacity-60">
               {busy === "draft" ? <Spin on /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />} Rewrite
             </button>
+            {canPost && r.status !== "POSTED" && !posted && !confirming && (
+              <button type="button" onClick={() => setConfirming(true)} disabled={!!busy || !reply.trim()} className={btnPrimary + " ml-auto px-3"}>
+                <Send className="h-4 w-4" aria-hidden /> Post on Google
+              </button>
+            )}
           </div>
+          {confirming && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-[13px]">
+              <span className="flex-1">Post this reply on Google? Everyone will see it under the review.</span>
+              <button type="button" className={btn} onClick={() => setConfirming(false)} disabled={busy === "post"}>
+                Cancel
+              </button>
+              <button type="button" className={btnPrimary + " px-3"} onClick={post} disabled={busy === "post"}>
+                <Spin on={busy === "post"} /> Yes, post it
+              </button>
+            </div>
+          )}
+          {posted && (
+            <div
+              role="status"
+              className={`flex flex-wrap items-center gap-2 rounded-xl px-3 py-2 text-[13px] ${posted.confirmed ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"}`}
+            >
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="flex-1">
+                {posted.confirmed ? "Posted. Google shows the reply on the review." : "Sent to Google, but it doesn't show the reply yet. It can take a few minutes; check the link."}
+              </span>
+              <a href={posted.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline">
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Check it on Google
+              </a>
+              <button type="button" className={btn} onClick={onMoved}>
+                Done
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <button type="button" onClick={draft} disabled={!!busy} className={btn + " mt-3"}>

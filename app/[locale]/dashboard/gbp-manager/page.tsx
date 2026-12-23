@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { GoogleOAuthProvider, useGoogleLogin } from "@react-oauth/google"
 import { ExternalLink, Inbox, Pencil, Plus, Store, Trash2, X } from "lucide-react"
@@ -13,6 +13,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 const BUSINESS_SCOPE = "https://www.googleapis.com/auth/business.manage"
 const TH = "border-b border-border px-3 py-2 text-left text-xs font-medium text-muted-foreground"
 const TD = "px-3 py-2.5 align-middle"
+/** Businesses drawn at a time; more as the table is scrolled to its end. */
+const PAGE = 25
 
 // The Google Cloud project approved for the Business Profile APIs (Dhanda AI's). Must match the backend's
 // GBPM_GOOGLE_CLIENT_ID; unset = the site-wide client from the layout.
@@ -38,6 +40,9 @@ function Manager() {
   const [adding, setAdding] = useState<GoogleAccount | null>(null)
   const [editing, setEditing] = useState<Client | "new" | null>(null)
   const [picking, setPicking] = useState<Business | null>(null)
+  const [unseen, setUnseen] = useState(0)
+  const [shown, setShown] = useState(PAGE)
+  const end = useRef<HTMLDivElement>(null)
 
   const load = useCallback(() => {
     setError("")
@@ -53,7 +58,19 @@ function Manager() {
         setBusinesses([])
       },
     )
+    // The badge is extra: if it can't be read, the button just has none.
+    api.get<{ count: number }>(`${BASE}/desk/unseen`).then((r) => setUnseen(r.count), () => setUnseen(0))
   }, [])
+
+  // Lazy loading: the next PAGE businesses once the end of the table scrolls into view.
+  const total = businesses?.length ?? 0
+  useEffect(() => {
+    const el = end.current
+    if (!el || shown >= total) return
+    const io = new IntersectionObserver(([e]) => e?.isIntersecting && setShown((n) => n + PAGE), { rootMargin: "300px" })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [shown, total])
 
   useEffect(() => {
     if (user?.inhouse) load()
@@ -111,8 +128,17 @@ function Manager() {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          <Link href="/dashboard/gbp-manager/desk" className={btn + " h-10 px-4"}>
+          <Link href="/dashboard/gbp-manager/desk" className={btn + " relative h-10 px-4"}>
             <Inbox className="h-4 w-4" aria-hidden /> Review desk (no Google access)
+            {unseen > 0 && (
+              <span
+                className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white"
+                title={`${unseen} new review${unseen === 1 ? "" : "s"} or Google post${unseen === 1 ? "" : "s"} not dealt with yet`}
+              >
+                {unseen > 99 ? "99+" : unseen}
+                <span className="sr-only"> new</span>
+              </span>
+            )}
           </Link>
           <button type="button" onClick={() => connect()} disabled={busy} className={btnPrimary + " h-10 px-4"}>
             {busy ? <Spin on /> : <Plus className="h-4 w-4" aria-hidden />} Connect Google account
@@ -192,7 +218,10 @@ function Manager() {
       </section>
 
       <section className="rounded-2xl border border-border bg-card">
-        <h2 className="px-4 pt-4 text-[15px] font-semibold">Businesses</h2>
+        <h2 className="flex items-baseline gap-2 px-4 pt-4 text-[15px] font-semibold">
+          Businesses
+          {total > 0 && <span className="text-xs font-normal text-muted-foreground">Showing {Math.min(shown, total)} of {total}</span>}
+        </h2>
         {!businesses ? (
           <div className="px-4 pb-3">
             <Loading />
@@ -213,7 +242,7 @@ function Manager() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {businesses.map((b) => (
+                {businesses.slice(0, shown).map((b) => (
                   <tr key={b.id} className="hover:bg-muted/40">
                     <td className={TD}>
                       <Link href={`/dashboard/gbp-manager/${b.id}`} className="font-medium hover:text-brand hover:underline">
@@ -242,6 +271,11 @@ function Manager() {
                 ))}
               </tbody>
             </table>
+            {shown < total && (
+              <div ref={end} className="px-4 py-3">
+                <Loading>Loading more businesses…</Loading>
+              </div>
+            )}
           </div>
         )}
       </section>
