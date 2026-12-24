@@ -30,15 +30,31 @@ const PDF_WIDTH = 960
 const PX_PER_MM = PDF_WIDTH / (A4.w - A4.side * 2)
 const PAGE = Math.floor((A4.h - A4.top - A4.foot) * PX_PER_MM)
 
-/** `el` as an A4 PDF, cut between its rows and cards rather than through them, with a footer on every page. */
-export async function capturePdf(el: HTMLElement, { title, footer, cache = captureCache() }: { title: string; footer: string; cache?: CaptureCache }): Promise<Blob> {
+/** One part of a PDF: what to draw, the footer on its pages, and anything to do first (put it on screen, say). */
+export type PdfPart = { el: HTMLElement; footer: string; before?: () => Promise<void> }
+
+/**
+ * The parts as one A4 PDF, each from a new page, cut between rows and cards
+ * rather than through them, with a footer on every page. A part can be the
+ * same element again, after its `before` has changed what it shows.
+ */
+export async function capturePdf(parts: PdfPart[], { title, cache = captureCache() }: { title: string; cache?: CaptureCache }): Promise<Blob> {
   const { jsPDF } = await import("jspdf")
-  return whileCapturing(el, PDF_WIDTH, async () => {
-    const { img, height, width } = await drawing(el, 0, cache)
-    const cuts = pageCuts(el, height)
-    const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true })
-    pdf.setProperties({ title })
-    const scale = 2
+  // Every part drawn first, so the pages can be numbered through the whole document.
+  const drawn = []
+  for (const { el, footer, before } of parts) {
+    await before?.()
+    drawn.push(await whileCapturing(el, PDF_WIDTH, async () => {
+      const { img, height, width } = await drawing(el, 0, cache)
+      return { img, width, footer, cuts: pageCuts(el, height) }
+    }))
+  }
+  const total = drawn.reduce((n, d) => n + d.cuts.length - 1, 0)
+  const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true })
+  pdf.setProperties({ title })
+  const scale = 2
+  let page = 0
+  for (const { img, width, footer, cuts } of drawn) {
     for (const [i, from] of cuts.slice(0, -1).entries()) {
       const tall = cuts[i + 1] - from
       const { canvas, g } = sheet(A4.w * PX_PER_MM * scale, A4.h * PX_PER_MM * scale)
@@ -55,12 +71,12 @@ export async function capturePdf(el: HTMLElement, { title, footer, cache = captu
       const line = (A4.h - 7) * PX_PER_MM
       g.fillText(footer, A4.side * PX_PER_MM, line)
       g.textAlign = "right"
-      g.fillText(`Page ${i + 1} of ${cuts.length - 1}`, (A4.w - A4.side) * PX_PER_MM, line)
-      if (i) pdf.addPage()
+      g.fillText(`Page ${page + 1} of ${total}`, (A4.w - A4.side) * PX_PER_MM, line)
+      if (page++) pdf.addPage()
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, A4.w, A4.h)
     }
-    return pdf.output("blob")
-  })
+  }
+  return pdf.output("blob")
 }
 
 /** Where each page starts, and the end: as far down each page as goes through nothing that should stay whole. */

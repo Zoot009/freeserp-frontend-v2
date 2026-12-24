@@ -45,7 +45,7 @@ export function DownloadSections({ sections, posts, client }: { sections: Sectio
             // Alone, the posts are the folder; among others, they have one of their own.
             const inside = chosen.length === 1 ? "" : `${name}/`
             files.push(...(await postFiles(postItems(posts), cache)).map((f) => ({ ...f, path: inside + f.path })))
-          } else files.push({ path: `${name}.pdf`, blob: await capturePdf(el, { title: `${client} - ${s.title}`, footer: `${client} · ${s.title}`, cache }) })
+          } else files.push({ path: `${name}.pdf`, blob: await capturePdf([{ el, footer: `${client} · ${s.title}` }], { title: `${client} - ${s.title}`, cache }) })
         } catch (e) {
           console.warn("[report] section not saved", s.id, e)
           failed.push(s.title)

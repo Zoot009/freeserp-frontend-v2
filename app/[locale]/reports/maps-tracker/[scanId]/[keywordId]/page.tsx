@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import { useParams } from "next/navigation"
-import { ArrowLeft, Download, Pencil, RotateCcw, Share2 } from "lucide-react"
+import { ArrowLeft, Pencil, RotateCcw, Share2 } from "lucide-react"
 import { APIProvider } from "@vis.gl/react-google-maps"
 import { Link, useRouter } from "@/i18n/navigation"
 import { api, ApiError } from "@/lib/api"
@@ -12,7 +12,9 @@ import { ScanMap, type MapPinData } from "@/components/maps-tracker/scan-map"
 import { ScanProgress } from "@/components/maps-tracker/scan-progress"
 import { KeywordChips } from "@/components/maps-tracker/keyword-chips"
 import { useCompetitors } from "@/components/maps-tracker/use-competitors"
-import { downloadScanCsv } from "@/components/maps-tracker/export-csv"
+import { DownloadPdf } from "@/components/maps-tracker/download-pdf"
+import { capturePdf, keepMapPictures } from "@/lib/capture"
+import { saveOne } from "@/lib/save-images"
 import { ShareAuditDialog } from "@/components/gbp-audit/share-dialog"
 import { Figure, FigureProvider, InlineEditProvider } from "@/components/gbp-audit/inline-edit"
 import { useScanEdits } from "@/components/maps-tracker/scan-edits"
@@ -31,6 +33,9 @@ const DEMO_STORE = DEMO_BRAND.store.name
 /** How long a finished scan keeps polling for its AI report before leaving it to a reload. */
 const AI_WAIT_MS = 5 * 60_000
 
+// Before the report's map loads, so the PDF can draw it.
+keepMapPictures()
+
 function isTerminal(status: string): boolean {
   return status === "COMPLETED" || status === "PARTIAL" || status === "FAILED" || status === "CANCELLED"
 }
@@ -45,7 +50,7 @@ function isTerminal(status: string): boolean {
  * gets a 404.
  *
  * The owner's controls sit in a bar above the letterhead — back to the scans,
- * export, scan again — with the keyword chips under the letterhead; both are
+ * download as PDF, scan again — with the keyword chips under the letterhead; both are
  * left out of print. While a scan is still running, the page shows its progress
  * and the map filling in, then becomes the report the moment the last point
  * lands.
@@ -70,6 +75,8 @@ export default function ScanReportPage() {
   const [notFound, setNotFound] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const [pdfFailed, setPdfFailed] = useState(false)
   const { user } = useAuth()
   const [editing, setEditing] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -199,6 +206,12 @@ export default function ScanReportPage() {
   // Its own fetch: the leaderboard is computed on demand, so a slow one never
   // holds up the rest of the report, and a failed one still leaves it readable.
   const { leaderboard, loading } = useCompetitors(params.scanId, keyword?.id ?? null, hasResults, version)
+  // The keyword on screen and whether its leaderboard is still coming, once
+  // drawn: the PDF download waits on it between keywords.
+  const shownRef = useRef({ id: "", loading: true })
+  useEffect(() => {
+    shownRef.current = { id: keyword?.id ?? "", loading }
+  })
 
   // The map while points are landing — above the early returns, so the hook
   // count never changes between renders.
@@ -223,6 +236,38 @@ export default function ScanReportPage() {
       setConfirmReset(false)
     } finally {
       setResetting(false)
+    }
+  }
+
+  /** The chosen keywords' reports as one PDF, each from a new page: shown on screen in turn, then back to the one that was. */
+  async function downloadPdf(ids: string[], onStep: (n: number) => void) {
+    const sheet = sheetRef.current
+    if (!scan || !keyword || !sheet) return
+    const back = keyword.id
+    const name = scan.location.name
+    const chosen = scan.keywords.filter((k) => ids.includes(k.id))
+    setPdfFailed(false)
+    try {
+      const blob = await capturePdf(
+        chosen.map((kw, i) => ({
+          el: sheet,
+          footer: `${name} · “${kw.keyword}” · Prepared by FreeSERP`,
+          before: async () => {
+            onStep(i + 1)
+            setKeywordId(kw.id)
+            // ponytail: polled rather than awaited from React; 15s at most, then drawn as it stands.
+            for (const end = Date.now() + 15_000; Date.now() < end && (shownRef.current.id !== kw.id || shownRef.current.loading); )
+              await new Promise((ok) => setTimeout(ok, 100))
+          },
+        })),
+        { title: chosen.length === 1 ? `${name} - ${chosen[0].keyword}` : `${name} - Google Maps rankings` },
+      )
+      saveOne(name, chosen.length === 1 ? chosen[0].keyword : `${chosen.length} keywords`, ".pdf", blob)
+    } catch (err) {
+      console.warn("[maps-tracker] PDF failed", err)
+      setPdfFailed(true)
+    } finally {
+      setKeywordId(back)
     }
   }
 
@@ -283,11 +328,11 @@ export default function ScanReportPage() {
     <InlineEditProvider value={canEdit && editing && !shift ? edits.save : null}>
     <FigureProvider value={scan.reportEdits?.text ?? null}>
     <div className="mt-page mt-report">
-      <div className="mt-sheet">
+      <div className="mt-sheet" ref={sheetRef}>
         {isDemo && <DemoBanner createHref={MAPS_TRACKER_CREATE_HREF} subject={DEMO_STORE} />}
         {/* The owner's controls. Never printed: a printed report is the
             document, not the tool that made it. */}
-        <div className="mt-rbar">
+        <div className="mt-rbar print:hidden">
           <Link href={LIST} className="mt-rbar-back">
             <ArrowLeft size={15} /> All scans
           </Link>
@@ -302,16 +347,7 @@ export default function ScanReportPage() {
                 <Share2 size={13} /> {scan.shareToken ? "Shared link" : "Share"}
               </button>
             )}
-            {hasResults && (
-              <button
-                type="button"
-                className="btn sm"
-                onClick={() => downloadScanCsv(scan, keyword)}
-                title="Every point's rank for this keyword, as a CSV"
-              >
-                <Download size={13} /> Export CSV
-              </button>
-            )}
+            {hasResults && <DownloadPdf keywords={scan.keywords} save={downloadPdf} />}
             {isTerminal(scan.status) &&
               (isDemo ? (
                 <button type="button" className="btn primary sm" onClick={guard(() => undefined)}>Scan again</button>
@@ -369,7 +405,7 @@ export default function ScanReportPage() {
 
         {/* One report per keyword; a multi-keyword run switches between them. */}
         {scan.keywords.length > 1 && (
-          <div className="mt-rbar-kws">
+          <div className="mt-rbar-kws print:hidden">
             <KeywordChips
               keywords={scan.keywords}
               activeId={keyword.id}
@@ -387,6 +423,9 @@ export default function ScanReportPage() {
         {banner && <div className="mt-rbanner">{banner}</div>}
         {(cancelError ?? error) && (
           <div className="mt-pm-banner mt-rbanner" data-tone="neg" role="alert">{cancelError ?? error}</div>
+        )}
+        {pdfFailed && (
+          <div className="mt-pm-banner mt-rbanner print:hidden" data-tone="neg" role="alert">Couldn&apos;t make the PDF. Please try again.</div>
         )}
         {unreachable && (
           <div className="mt-pm-banner mt-rbanner" data-tone="warn" role="status">

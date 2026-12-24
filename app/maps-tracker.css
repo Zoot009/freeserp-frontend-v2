@@ -386,6 +386,9 @@
 .fs-app .mt-legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-soft); }
 .fs-app .mt-legend i { width: 9px; height: 9px; border-radius: 3px; }
 
+/* The downloaded PDF reads like the print. */
+.fs-app .mt-sheet[data-capturing] { padding: 0; max-width: none; }
+
 @media print {
   .fs-app .mt-rbar, .fs-app .mt-rbar-kws { display: none; }
   .fs-app .mt-sheet { padding: 0; max-width: none; }
