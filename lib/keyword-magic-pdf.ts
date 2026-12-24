@@ -6,13 +6,13 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import { kdBand, type ExportRow } from "@/lib/keyword-magic"
 
-type RGB = [number, number, number]
-const INK: RGB = [15, 23, 42]
-const MUTED: RGB = [100, 116, 139]
-const FAINT: RGB = [148, 163, 184]
-const HAIR: RGB = [226, 232, 240]
+export type RGB = [number, number, number]
+export const INK: RGB = [15, 23, 42]
+export const MUTED: RGB = [100, 116, 139]
+export const FAINT: RGB = [148, 163, 184]
+export const HAIR: RGB = [226, 232, 240]
 // The dashboard's own tokens (app/dashboard.css), so the PDF reads like the table.
-const BRAND: RGB = [45, 91, 255]
+export const BRAND: RGB = [45, 91, 255]
 const DOT: Record<string, RGB> = {
   informational: BRAND,
   navigational: [138, 147, 164],
@@ -44,7 +44,7 @@ export type KeywordPdf = {
  * Latin-1, and toLocaleString() puts some in numbers: French groups thousands
  * with a narrow no-break space.
  */
-function plain(s: string): string {
+export function plain(s: string): string {
   return s
     .replace(/[“”„‟]/g, '"')
     .replace(/[‘’‚‛]/g, "'")
@@ -53,14 +53,14 @@ function plain(s: string): string {
     .replace(/[ -​  ]/g, " ")
 }
 
-const LATIN1 = /^[\x20-\x7E\xA0-\xFF]*$/
+export const LATIN1 = /^[\x20-\x7E\xA0-\xFF]*$/
 
 /**
  * Text as a picture of itself, for anything still outside Latin-1: a Russian
  * or a Japanese keyword. Helvetica would print it as garbage; the browser's
  * own fonts draw every script. 4 pixels a point keeps it sharp on paper.
  */
-function textImage(text: string, pt: number, rgb: RGB, bold = false): { url: string; w: number; h: number } {
+export function textImage(text: string, pt: number, rgb: RGB, bold = false): { url: string; w: number; h: number } {
   const k = 4
   const canvas = document.createElement("canvas")
   const ctx = canvas.getContext("2d")!
@@ -76,7 +76,7 @@ function textImage(text: string, pt: number, rgb: RGB, bold = false): { url: str
 }
 
 /** One line of text at (x, baseline y), as text when the fonts can, as a picture when not. */
-function line(doc: jsPDF, text: string, x: number, y: number, pt: number, rgb: RGB, maxW: number, bold = false) {
+export function line(doc: jsPDF, text: string, x: number, y: number, pt: number, rgb: RGB, maxW: number, bold = false) {
   const s = plain(text)
   if (LATIN1.test(s)) {
     doc.setFont("helvetica", bold ? "bold" : "normal")

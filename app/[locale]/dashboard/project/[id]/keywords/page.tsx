@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl"
 import Link from "next/link"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useAuth } from "@/lib/auth"
+import type { PdfKeywordDetail } from "@/lib/rank-tracker-pdf"
 import { api, ApiError } from "@/lib/api"
 import { toast } from "sonner"
 import { track } from "@/lib/analytics"
@@ -2432,6 +2433,40 @@ export default function ProjectKeywordsPage() {
   const plan = usage?.plan
   const color = projectColor(project.id)
 
+  // PDFs are a paid tool, like the share link's full rankings: a free account is
+  // offered the upgrade. jsPDF loads only when someone downloads.
+  const pdfAllowed = () => {
+    if (user?.plan === "paid") return true
+    window.dispatchEvent(new CustomEvent("billing:quota", { detail: { code: "plan_upgrade_required" } }))
+    return false
+  }
+  /** The ticked keywords, in the table's order; otherwise every keyword the table shows. */
+  const downloadKeywordsPdf = async () => {
+    if (!pdfAllowed()) return
+    const n = selectedKeywords.size
+    const rows = n > 0
+      ? [...filtered, ...project.keywords.filter((k) => !filtered.includes(k))].filter((k) => selectedKeywords.has(k.id))
+      : filtered
+    const scope = n > 0
+      ? `${n} selected keyword${n === 1 ? "" : "s"}`
+      : rows.length === project.keywords.length ? `All ${rows.length} keywords` : `${rows.length} keywords`
+    const pdf = await import("@/lib/rank-tracker-pdf")
+    pdf.downloadKeywordsPdf(project, rows, scope)
+  }
+  /** One keyword on its own: its figures, the top of its results and its history. */
+  const downloadKeywordPdf = async (kwId: string) => {
+    if (!pdfAllowed()) return
+    try {
+      const [detail, pdf] = await Promise.all([
+        api.get<PdfKeywordDetail>(`/api/projects/${project.id}/keywords/${kwId}/detail`),
+        import("@/lib/rank-tracker-pdf"),
+      ])
+      pdf.downloadKeywordPdf(detail)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't make the PDF")
+    }
+  }
+
   // What a locked row says depends on WHY nothing ran. A free plan's daily
   // checks, a worker plan's daily checks and a paid account's credit balance
   // are three limits with three different ways out — telling a paying account
@@ -2714,6 +2749,9 @@ export default function ProjectKeywordsPage() {
                 {t("deleteN", { count: selectedKeywords.size })}
               </button>
             )}
+            <button type="button" className="btn" onClick={downloadKeywordsPdf} disabled={project.keywords.length === 0}>
+              <Icon.download /> {selectedKeywords.size > 0 ? `Download PDF (${selectedKeywords.size})` : "Download PDF"}
+            </button>
             {/* Direct icon actions instead of a "More options" menu — one click
                 each. Icon-only, so the label lives in the tooltip, and stays on
                 aria-label as well: a tooltip is not an accessible name, and a
@@ -3690,6 +3728,29 @@ export default function ProjectKeywordsPage() {
               }}
             >
               {t("analysisHistory")}
+            </button>
+            <button
+              onClick={() => {
+                const id = openMenuId!
+                setOpenMenuId(null)
+                setMenuPosition(null)
+                downloadKeywordPdf(id)
+              }}
+              disabled={menuLocked}
+              title={menuLocked ? LOCKED_REASON : undefined}
+              style={{
+                width: "100%",
+                textAlign: "left",
+                padding: "8px 10px",
+                background: "transparent",
+                border: "none",
+                borderRadius: 6,
+                color: menuLocked ? "var(--text-subtle)" : "var(--text)",
+                fontSize: 13,
+                cursor: menuLocked ? "not-allowed" : "pointer",
+              }}
+            >
+              Download PDF
             </button>
             <div style={{ height: 1, background: "var(--border)", margin: "4px 0" }} />
             <button

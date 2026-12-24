@@ -28,6 +28,7 @@ import { SerpDebugPanel } from "@/components/dashboard/serp-debug-panel"
 import { Favicon } from "@/components/favicon"
 import { useEngines, engineOf, DEFAULT_ENGINE } from "@/hooks/use-engines"
 import { toast } from "sonner"
+import { marketOf, serpWithOwn } from "@/lib/rank-serp"
 
 interface Competitor {
   position: number
@@ -306,13 +307,11 @@ export default function KeywordDetailPage() {
     )
   }
 
-  const { keyword, location, locationLabel, device, addedAt, project, latestCheck, history } = data
+  const { keyword, device, addedAt, project, latestCheck, history } = data
   // `location` is a bare DataForSEO code below country level, so uppercasing it
   // yields "1026201". The label is the only readable form; strip the trailing
   // country because it is redundant next to the project's own market.
-  const marketLabel = locationLabel
-    ? locationLabel.split(",").slice(0, -1).join(", ") || locationLabel
-    : location.toUpperCase()
+  const marketLabel = marketOf(data)
 
   // 1-day / 7-day position movement + the search-volume trend — these used to be
   // table columns; they now live here on the detail page.
@@ -439,12 +438,6 @@ export default function KeywordDetailPage() {
   const notFoundDepth =
     latestCheck?.depthSearched && latestCheck.depthSearched > 0 ? latestCheck.depthSearched : 100
 
-  const normalizedProject = project.domain.replace(/^www\./, "").toLowerCase()
-  const isOwnDomain = (d: string) => {
-    const n = d.replace(/^www\./, "").toLowerCase()
-    return n === normalizedProject || n.endsWith(`.${normalizedProject}`)
-  }
-
   /**
    * The one row people open this tab to find, put back.
    *
@@ -455,15 +448,11 @@ export default function KeywordDetailPage() {
    * render the row in its rightful place; no title or snippet is stored for it,
    * so the URL stands in for the title.
    */
-  const ownResult: Competitor | null =
-    latestCheck?.position != null && latestCheck.url
-      ? { position: latestCheck.position, domain: project.domain, url: latestCheck.url, title: "", snippet: "" }
-      : null
-  // Rows written before that filter existed may still hold the own domain, so
-  // drop it from the rivals rather than showing the same page twice.
-  const serpRows = ownResult
-    ? [...competitors.filter((c) => !isOwnDomain(c.domain)), ownResult].sort((a, b) => a.position - b.position)
-    : competitors
+  const {
+    rows: serpRows,
+    own: ownResult,
+    isOwn: isOwnDomain,
+  } = serpWithOwn(competitors, latestCheck?.position ?? null, latestCheck?.url ?? null, project.domain)
   const ownSerpIndex = ownResult ? serpRows.indexOf(ownResult) : -1
   const ownSerpPage = ownSerpIndex >= 0 ? Math.floor(ownSerpIndex / ITEMS_PER_PAGE) + 1 : 1
 
@@ -550,6 +539,15 @@ export default function KeywordDetailPage() {
   )
 
   const inFlight = data.inFlightStatus === "PENDING" || data.inFlightStatus === "PROCESSING"
+  // A paid tool, like the share link's full rankings: a free account is offered the upgrade.
+  const downloadPdf = async () => {
+    if (user?.plan !== "paid") {
+      window.dispatchEvent(new CustomEvent("billing:quota", { detail: { code: "plan_upgrade_required" } }))
+      return
+    }
+    const { downloadKeywordPdf } = await import("@/lib/rank-tracker-pdf")
+    downloadKeywordPdf(data)
+  }
   const canEditPosition = !!user?.inhouse && projectId !== DEMO_ID && latestCheck?.status === "COMPLETED"
   // Reload, and open the SERP list on the page the client moved to.
   const reload = async () => {
@@ -588,6 +586,9 @@ export default function KeywordDetailPage() {
             )}
           </div>
         </div>
+        <button type="button" className="btn" onClick={downloadPdf} disabled={!latestCheck}>
+          <Icon.download /> Download PDF
+        </button>
       </div>
 
       {/* Tabs */}
