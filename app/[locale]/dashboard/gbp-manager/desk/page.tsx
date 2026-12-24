@@ -138,8 +138,9 @@ export default function ReviewDeskPage() {
             <Inbox className="h-6 w-6 text-brand" aria-hidden /> Review desk
           </h1>
           <div className="sub">
-            For clients who haven&apos;t given Google access. Add their Google Maps link: from then on, their new reviews (with an AI reply) and new Google
-            posts are picked up every day. Older ones aren&apos;t shown. Open a client, copy the reply to the client, then mark it sent, approved and posted.
+            For clients who haven&apos;t given Google access. Add their Google Maps link: their unanswered reviews from the last 30 days, then every new
+            one (with an AI reply), and their new Google posts are picked up every day. Open a client, copy the reply to the client, then mark it sent,
+            approved and posted.
           </div>
         </div>
       </div>
@@ -433,7 +434,7 @@ function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCha
       <ErrorLine>{list.error}</ErrorLine>
       {list.items.length === 0 ? (
         <p className="py-2 text-center text-[13px] text-muted-foreground">
-          {tab === "NEW" ? `No new reviews waiting for a reply (since ${day(b.createdAt)}).` : `No reviews ${stepLabel(tab).toLowerCase()}.`}
+          {tab === "NEW" ? `No reviews waiting for a reply (since 30 days before ${day(b.createdAt)}).` : `No reviews ${stepLabel(tab).toLowerCase()}.`}
         </p>
       ) : (
         list.items.map((r) => (
