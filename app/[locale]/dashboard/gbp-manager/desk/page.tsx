@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { ArrowLeft, CheckCircle2, ChevronDown, ExternalLink, Inbox, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2 } from "lucide-react"
+import { ArrowLeft, CheckCircle2, ChevronDown, Download, ExternalLink, Inbox, Megaphone, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
-import { BASE, day } from "@/lib/gbp-manager"
+import { ACTIONS, ACTION_LABEL, BASE, THEMES, THEME_LABEL, day, type Action, type Theme } from "@/lib/gbp-manager"
+import { downloadCSV, noFormula } from "@/lib/csv"
 import { CopyButton } from "@/components/gmb/business-form"
 import { ErrorLine, Loading, Spin, Stars, btn, btnPrimary, card, input, label, textarea } from "@/components/gbp-manager/ui"
 
@@ -29,6 +30,10 @@ type DeskBusiness = {
   counts: Partial<Record<Status, number>>
   postCount: number
   checking: boolean
+  /** Write AI reply for all is running for it. */
+  drafting: boolean
+  /** Search phrases every AI reply and post for it works in. */
+  keywords: string[]
   client: { fiverrUrl: string | null } | null
   /** Also connected in the manager with Google access: replies can be posted from here. */
   canPost: boolean
@@ -96,8 +101,8 @@ export default function ReviewDeskPage() {
     if (user?.inhouse) void load()
   }, [user?.inhouse, load])
 
-  // While a business is being read, look again every few seconds.
-  const busy = businesses?.some((b) => b.checking)
+  // While a business is being read or its replies written, look again every few seconds.
+  const busy = businesses?.some((b) => b.checking || b.drafting)
   useEffect(() => {
     if (!busy) return
     const t = setInterval(() => void load(), 5000)
@@ -316,6 +321,10 @@ function ClientItem({
             <span className="inline-flex items-center gap-1">
               <Spin on /> Reading Google…
             </span>
+          ) : b.drafting ? (
+            <span className="inline-flex items-center gap-1">
+              <Spin on /> Writing replies…
+            </span>
           ) : !b.checkedAt ? (
             "Not read yet: use Check now"
           ) : b.checkError ? (
@@ -351,31 +360,134 @@ function ClientItem({
   )
 }
 
-/** One client's reviews in the chosen status, or its Google posts: 5 at a time. */
+/** One client's keywords, then its reviews in the chosen status or its Google posts: 5 at a time. */
 function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onChanged: () => Promise<void> }) {
   const [view, setView] = useState<"reviews" | "posts">("reviews")
+  const saved = (b.keywords ?? []).join(", ") // none from an API older than this page
+  const [keywords, setKeywords] = useState(saved)
+  const [busy, setBusy] = useState<"" | "keywords" | "download" | "drafts">("")
+  const [error, setError] = useState("")
+  useEffect(() => setKeywords(saved), [saved])
+  const typed = keywords.split(",").map((k) => k.trim()).filter(Boolean)
+  const dirty = typed.join(", ") !== saved
+
+  /** Saves the keywords if they were changed, so whatever the AI writes next uses them. */
+  const saveKeywords = async () => {
+    if (!dirty) return
+    await api.patch(`${BASE}/desk/${b.id}`, { keywords: typed })
+    await onChanged()
+  }
+  const run = async (what: "keywords" | "download" | "drafts", fn: () => Promise<unknown>, fail: string) => {
+    setBusy(what)
+    setError("")
+    try {
+      await fn()
+    } catch (e) {
+      setError(errorReason(e, fail))
+    } finally {
+      setBusy("")
+    }
+  }
+  // Writes in the background: the row says "Writing replies…" and the list reads again when it's done.
+  const writeAll = () =>
+    run(
+      "drafts",
+      async () => {
+        await saveKeywords()
+        await api.post(`${BASE}/desk/${b.id}/drafts`, {})
+        await onChanged()
+      },
+      "The replies couldn't be written.",
+    )
+  const download = () =>
+    run(
+      "download",
+      async () => {
+        const { reviews } = await api.get<{ reviews: DeskReview[] }>(`${BASE}/desk/${b.id}/reviews`, { query: { status: tab, take: 500 } })
+        downloadCSV(`${b.clientName} - ${stepLabel(tab).toLowerCase()} reviews.csv`, [
+          ["Date", "Reviewer", "Stars", "Review", "Reply", "Review on Google"],
+          ...reviews.map((r) => [
+            r.postedAt ? r.postedAt.slice(0, 10) : "",
+            noFormula(r.authorName ?? "A Google user"),
+            r.rating,
+            noFormula(r.text ?? ""),
+            noFormula(r.reply ?? ""),
+            r.reviewUrl ?? r.business.mapsUrl ?? "",
+          ]),
+        ])
+      },
+      "The reviews couldn't be downloaded.",
+    )
+
   return (
     <div className="mb-3 ml-6 rounded-xl border border-border bg-muted/30 p-3">
-      <div className="mb-3 flex gap-1.5" role="tablist" aria-label={`${b.clientName}: reviews or posts`}>
-        {(
-          [
-            ["reviews", `Reviews: ${stepLabel(tab).toLowerCase()} (${b.counts[tab] ?? 0})`],
-            ["posts", `Google posts (${b.postCount})${b.unseen.posts ? ` · ${b.unseen.posts} new` : ""}`],
-          ] as const
-        ).map(([key, text]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            onClick={() => setView(key)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-medium ${view === key ? "bg-card shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"}`}
-          >
-            {text}
+      <form
+        className="mb-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run("keywords", saveKeywords, "The keywords couldn't be saved.")
+        }}
+      >
+        <label htmlFor={`kw-${b.id}`} className={label}>
+          Keywords: every AI reply and Google post for this client works them in (separate with commas)
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={`kw-${b.id}`}
+            value={keywords}
+            onChange={(e) => setKeywords(e.target.value)}
+            placeholder="e.g. nail salon in Orlando, gel manicure"
+            className={input + " h-9 flex-1 text-[13px]"}
+          />
+          <button type="submit" className={btn} disabled={!dirty || !!busy}>
+            <Spin on={busy === "keywords"} /> Save
           </button>
-        ))}
+        </div>
+      </form>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        <div className="flex gap-1.5" role="tablist" aria-label={`${b.clientName}: reviews or posts`}>
+          {(
+            [
+              ["reviews", `Reviews: ${stepLabel(tab).toLowerCase()} (${b.counts[tab] ?? 0})`],
+              ["posts", `Google posts (${b.postCount})${b.unseen.posts ? ` · ${b.unseen.posts} new` : ""}`],
+            ] as const
+          ).map(([key, text]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              onClick={() => setView(key)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium ${view === key ? "bg-card shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        {view === "reviews" && (
+          <span className="ml-auto flex gap-1.5">
+            {tab === "NEW" && (
+              <button
+                type="button"
+                className={btn}
+                onClick={() => void writeAll()}
+                disabled={!!busy || b.drafting || !b.counts.NEW}
+                title="Writes a reply with the keywords for every review to do. Replies you've edited or copied are kept."
+              >
+                {busy === "drafts" || b.drafting ? <Spin on /> : <Sparkles className="h-4 w-4 text-brand" aria-hidden />}
+                {b.drafting ? "Writing replies…" : "Write AI reply for all"}
+              </button>
+            )}
+            <button type="button" className={btn} onClick={() => void download()} disabled={!!busy || !b.counts[tab]}>
+              {busy === "download" ? <Spin on /> : <Download className="h-4 w-4" aria-hidden />} Download CSV
+            </button>
+          </span>
+        )}
       </div>
-      {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} onChanged={onChanged} />}
+      <div className="mb-2">
+        <ErrorLine>{error}</ErrorLine>
+      </div>
+      {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} onChanged={onChanged} saveKeywords={saveKeywords} />}
     </div>
   )
 }
@@ -427,7 +539,8 @@ function MoreButton({ shown, total, busy, onClick }: { shown: number; total: num
 }
 
 function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onChanged: () => Promise<void> }) {
-  const list = usePaged<DeskReview>(`${BASE}/desk/${b.id}/reviews`, "reviews", tab, b.checkedAt ?? "")
+  // Read again after a check, and when Write AI reply for all starts and ends.
+  const list = usePaged<DeskReview>(`${BASE}/desk/${b.id}/reviews`, "reviews", tab, `${b.checkedAt}|${b.drafting}`)
   if (!list.items) return <Loading />
   return (
     <div className="space-y-3">
@@ -454,8 +567,9 @@ function ReviewList({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCha
   )
 }
 
-function PostList({ b, onChanged }: { b: DeskBusiness; onChanged: () => Promise<void> }) {
+function PostList({ b, onChanged, saveKeywords }: { b: DeskBusiness; onChanged: () => Promise<void>; saveKeywords: () => Promise<void> }) {
   const list = usePaged<GooglePost>(`${BASE}/desk/${b.id}/posts`, "posts", null, b.checkedAt ?? "")
+  const [creating, setCreating] = useState(false)
   const hasNew = !!b.unseen.posts
   // Opening the posts is all there is to do with them: they stop counting as new (the New marks stay for this look).
   useEffect(() => {
@@ -466,6 +580,13 @@ function PostList({ b, onChanged }: { b: DeskBusiness; onChanged: () => Promise<
   if (!list.items) return <Loading />
   return (
     <div className="space-y-3">
+      {creating ? (
+        <PostComposer b={b} saveKeywords={saveKeywords} onClose={() => setCreating(false)} />
+      ) : (
+        <button type="button" className={btn} onClick={() => setCreating(true)}>
+          <Megaphone className="h-4 w-4 text-brand" aria-hidden /> Create Google post
+        </button>
+      )}
       <ErrorLine>{list.error}</ErrorLine>
       {list.items.length === 0 ? (
         <p className="py-2 text-center text-[13px] text-muted-foreground">{b.checkedAt ? `No new Google posts since ${day(b.createdAt)}.` : "Not read yet."}</p>
@@ -493,6 +614,90 @@ function PostList({ b, onChanged }: { b: DeskBusiness; onChanged: () => Promise<
       )}
       <MoreButton shown={list.items.length} total={list.total} busy={list.busy} onClick={() => void list.more()} />
     </div>
+  )
+}
+
+/** A Google post for the client, written by the AI with its keywords, to copy and send to them. Not kept. */
+function PostComposer({ b, saveKeywords, onClose }: { b: DeskBusiness; saveKeywords: () => Promise<void>; onClose: () => void }) {
+  const [theme, setTheme] = useState<Theme>("UPDATE")
+  const [action, setAction] = useState<Action>("CALL")
+  const [details, setDetails] = useState("")
+  const [draft, setDraft] = useState<{ post: string; imageConcept: string; keyword: string | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const select = "h-10 w-full rounded-xl border border-border bg-background px-2 text-sm"
+
+  const write = async () => {
+    setBusy(true)
+    setError("")
+    try {
+      await saveKeywords()
+      setDraft(await api.post<{ post: string; imageConcept: string; keyword: string | null }>(`${BASE}/desk/${b.id}/post-draft`, { theme, details, action }))
+    } catch (e) {
+      setError(errorReason(e, "The AI couldn't write the post."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className={card + " space-y-3"}>
+      <div className="flex items-center justify-between">
+        <h3 className="text-[14px] font-semibold">New Google post for {b.clientName}</h3>
+        <button type="button" className={btn + " px-2.5"} onClick={onClose} aria-label="Close">
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`theme-${b.id}`} className={label}>
+            Kind of post
+          </label>
+          <select id={`theme-${b.id}`} className={select} value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+            {THEMES.map((t) => (
+              <option key={t} value={t}>
+                {THEME_LABEL[t]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`action-${b.id}`} className={label}>
+            Button
+          </label>
+          <select id={`action-${b.id}`} className={select} value={action} onChange={(e) => setAction(e.target.value as Action)}>
+            {ACTIONS.map((a) => (
+              <option key={a} value={a}>
+                {ACTION_LABEL[a]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label htmlFor={`details-${b.id}`} className={label}>
+          What to say (optional)
+        </label>
+        <div className="flex gap-2">
+          <input id={`details-${b.id}`} className={input + " h-10 flex-1"} placeholder="e.g. New winter nail colours, 20% off gel this week" value={details} maxLength={1000} onChange={(e) => setDetails(e.target.value)} />
+          <button type="button" className={btnPrimary + " h-10 px-4"} onClick={write} disabled={busy}>
+            {busy ? <Spin on /> : <Sparkles className="h-4 w-4" aria-hidden />} {draft ? "Write again" : "Write with AI"}
+          </button>
+        </div>
+      </div>
+      <ErrorLine>{error}</ErrorLine>
+      {draft && (
+        <div className="space-y-2">
+          <textarea className={textarea + " min-h-[140px] text-[13px] leading-relaxed"} value={draft.post} maxLength={1500} onChange={(e) => setDraft({ ...draft, post: e.target.value })} aria-label="Post text" />
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <CopyButton text={draft.post} label="Copy post" />
+            {draft.keyword && <span>Written to show up for “{draft.keyword}”</span>}
+            {draft.imageConcept && <span>Photo idea: {draft.imageConcept}</span>}
+            <span className="ml-auto">{draft.post.length}/1500</span>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
 

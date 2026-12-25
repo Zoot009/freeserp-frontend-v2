@@ -9,6 +9,12 @@ export function downloadCSV(filename: string, rows: (string | number | null | un
   save(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }), filename)
 }
 
+/**
+ * Text other people wrote (a review, a name), made safe for a CSV cell: Excel runs a cell starting with = + - @ as a
+ * formula, so such text gets a leading apostrophe and stays text.
+ */
+export const noFormula = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text)
+
 /** Client-side JSON download, indented so it reads in an editor. */
 export function downloadJSON(filename: string, data: unknown) {
   save(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), filename)
