@@ -36,6 +36,7 @@ export default function GoogleMapsTrackerPage() {
   const router = useRouter()
   const [history, setHistory] = useState<ScanHistoryItem[] | null>(null)
   const [failed, setFailed] = useState(false)
+  const [q, setQ] = useState("")
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
@@ -87,6 +88,17 @@ export default function GoogleMapsTrackerPage() {
     () => scans.reduce((n, s) => n + s.keywords.length, 0),
     [scans],
   )
+  // The demo first, then the cards a search matches: a match on the business
+  // or its address keeps all of that scan's keywords.
+  const shown = useMemo(() => {
+    const all = [demoMapsScanSummary(), ...scans]
+    const needle = q.trim().toLowerCase()
+    if (!needle) return all
+    const has = (text: string) => text.toLowerCase().includes(needle)
+    return all
+      .map((s) => (has(s.location.name) || has(s.location.address) ? s : { ...s, keywords: s.keywords.filter((k) => has(k.keyword)) }))
+      .filter((s) => s.keywords.length > 0)
+  }, [scans, q])
 
   if (history == null && !failed) {
     return (
@@ -126,7 +138,7 @@ export default function GoogleMapsTrackerPage() {
       )}
 
       <div style={{ marginTop: 18 }}>
-        <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <div style={{ fontSize: 13.5, fontWeight: 600 }}>
             {reportCount} {reportCount === 1 ? "report" : "reports"}
             {scans.length > 0 && (
@@ -135,6 +147,17 @@ export default function GoogleMapsTrackerPage() {
               </span>
             )}
           </div>
+          {scans.length > 0 && (
+            <input
+              type="search"
+              className="input"
+              style={{ width: 280, maxWidth: "100%" }}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search keyword or business"
+              aria-label="Search reports by keyword or business"
+            />
+          )}
         </div>
 
         {failed && history == null ? (
@@ -163,7 +186,8 @@ export default function GoogleMapsTrackerPage() {
           </div>
           )}
           <ScanHistory
-            scans={[demoMapsScanSummary(), ...scans]}
+            scans={shown}
+            emptyLabel={`No reports match “${q.trim()}”.`}
             // Straight to the report — the page a scan is read on — rather than
             // through the old scan url, which only forwards there now.
             onOpen={(scanId, keywordId) => router.push(`/reports/maps-tracker/${scanId}/${keywordId}`)}
