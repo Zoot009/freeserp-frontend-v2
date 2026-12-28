@@ -6,7 +6,6 @@ import { ArrowLeft, CheckCircle2, ChevronDown, Download, ExternalLink, Inbox, Me
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { ACTIONS, ACTION_LABEL, BASE, THEMES, THEME_LABEL, day, type Action, type Theme } from "@/lib/gbp-manager"
-import { downloadCSV, noFormula } from "@/lib/csv"
 import { CopyButton } from "@/components/gmb/business-form"
 import { ErrorLine, Loading, Spin, Stars, btn, btnPrimary, card, input, label, textarea } from "@/components/gbp-manager/ui"
 
@@ -404,17 +403,20 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
       "download",
       async () => {
         const { reviews } = await api.get<{ reviews: DeskReview[] }>(`${BASE}/desk/${b.id}/reviews`, { query: { status: tab, take: 500 } })
-        downloadCSV(`${b.clientName} - ${stepLabel(tab).toLowerCase()} reviews.csv`, [
-          ["Date", "Reviewer", "Stars", "Review", "Reply", "Review on Google"],
-          ...reviews.map((r) => [
-            r.postedAt ? r.postedAt.slice(0, 10) : "",
-            noFormula(r.authorName ?? "A Google user"),
-            r.rating,
-            noFormula(r.text ?? ""),
-            noFormula(r.reply ?? ""),
-            r.reviewUrl ?? r.business.mapsUrl ?? "",
-          ]),
-        ])
+        const { downloadReviewsPdf } = await import("@/lib/review-desk-pdf")
+        downloadReviewsPdf({
+          fileName: `${b.clientName} - ${stepLabel(tab).toLowerCase()} reviews.pdf`,
+          title: b.clientName,
+          subtitle: [b.name !== b.clientName && b.name, b.city, stepLabel(tab), `${reviews.length} review${reviews.length === 1 ? "" : "s"}`, day(new Date().toISOString())].filter(Boolean).join(" · "),
+          reviews: reviews.map((r) => ({
+            author: r.authorName ?? "A Google user",
+            date: r.postedAt ? day(r.postedAt) : "",
+            rating: r.rating,
+            text: r.text,
+            reply: r.reply,
+            url: r.reviewUrl ?? r.business.mapsUrl,
+          })),
+        })
       },
       "The reviews couldn't be downloaded.",
     )
@@ -479,7 +481,7 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
               </button>
             )}
             <button type="button" className={btn} onClick={() => void download()} disabled={!!busy || !b.counts[tab]}>
-              {busy === "download" ? <Spin on /> : <Download className="h-4 w-4" aria-hidden />} Download CSV
+              {busy === "download" ? <Spin on /> : <Download className="h-4 w-4" aria-hidden />} Download PDF
             </button>
           </span>
         )}
