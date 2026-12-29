@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
-import { ArrowLeft, CheckCircle2, ChevronDown, Download, ExternalLink, Inbox, Megaphone, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react"
+import { ArrowLeft, CheckCircle2, ChevronDown, Download, ExternalLink, ImagePlus, Inbox, Megaphone, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, X } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, errorReason } from "@/lib/api"
 import { ACTIONS, ACTION_LABEL, BASE, THEMES, THEME_LABEL, day, type Action, type Theme } from "@/lib/gbp-manager"
+import { postImageUrl } from "@/lib/report-builder"
 import { CopyButton } from "@/components/gmb/business-form"
 import { ErrorLine, Loading, Spin, Stars, btn, btnPrimary, card, input, label, textarea } from "@/components/gbp-manager/ui"
 
@@ -619,26 +620,76 @@ function PostList({ b, onChanged, saveKeywords }: { b: DeskBusiness; onChanged: 
   )
 }
 
-/** A Google post for the client, written by the AI with its keywords, to copy and send to them. Not kept. */
+/** A Google post for the client, written by the AI with its keywords and an AI photo: posted from here with Google access, else copied to them. */
 function PostComposer({ b, saveKeywords, onClose }: { b: DeskBusiness; saveKeywords: () => Promise<void>; onClose: () => void }) {
   const [theme, setTheme] = useState<Theme>("UPDATE")
   const [action, setAction] = useState<Action>("CALL")
   const [details, setDetails] = useState("")
   const [draft, setDraft] = useState<{ post: string; imageConcept: string; keyword: string | null } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [scene, setScene] = useState("")
+  const [photo, setPhoto] = useState<string | null>(null)
+  const [busy, setBusy] = useState<"" | "write" | "photo" | "post">("")
+  const [confirming, setConfirming] = useState(false)
+  const [posted, setPosted] = useState(false)
   const [error, setError] = useState("")
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => void (alive.current = false)
+  }, [])
   const select = "h-10 w-full rounded-xl border border-border bg-background px-2 text-sm"
 
   const write = async () => {
-    setBusy(true)
+    setBusy("write")
     setError("")
+    setConfirming(false)
     try {
       await saveKeywords()
-      setDraft(await api.post<{ post: string; imageConcept: string; keyword: string | null }>(`${BASE}/desk/${b.id}/post-draft`, { theme, details, action }))
+      const d = await api.post<{ post: string; imageConcept: string; keyword: string | null }>(`${BASE}/desk/${b.id}/post-draft`, { theme, details, action })
+      setDraft(d)
+      setScene(d.imageConcept)
+      setPhoto(null)
+      setPosted(false)
     } catch (e) {
       setError(errorReason(e, "The AI couldn't write the post."))
     } finally {
-      setBusy(false)
+      setBusy("")
+    }
+  }
+
+  // Made in the background, usually within half a minute: ask until it's there.
+  const makePhoto = async () => {
+    setBusy("photo")
+    setError("")
+    setConfirming(false)
+    try {
+      const { id } = await api.post<{ id: string }>(`${BASE}/desk/${b.id}/post-photo`, { scene })
+      for (let i = 0; i < 60 && alive.current; i++) {
+        await sleep(3000)
+        const s = await api.get<{ image: "ready" | "pending" | null; imageError?: string }>(`${BASE}/desk-photos/${id}`)
+        if (s.image === "ready") return setPhoto(id)
+        if (!s.image) return setError(s.imageError ?? "The photo couldn't be made. Please try again.")
+      }
+      setError("The photo took too long. Please try again.")
+    } catch (e) {
+      setError(errorReason(e, "The photo couldn't be made."))
+    } finally {
+      setBusy("")
+    }
+  }
+
+  const send = async () => {
+    if (!draft) return
+    setBusy("post")
+    setError("")
+    try {
+      await api.post(`${BASE}/desk/${b.id}/posts`, { theme, text: draft.post, action, keyword: draft.keyword, imageId: photo ?? undefined })
+      setPosted(true)
+      setConfirming(false)
+    } catch (e) {
+      setError(errorReason(e, "The post couldn't be sent to Google."))
+    } finally {
+      setBusy("")
     }
   }
 
@@ -682,8 +733,8 @@ function PostComposer({ b, saveKeywords, onClose }: { b: DeskBusiness; saveKeywo
         </label>
         <div className="flex gap-2">
           <input id={`details-${b.id}`} className={input + " h-10 flex-1"} placeholder="e.g. New winter nail colours, 20% off gel this week" value={details} maxLength={1000} onChange={(e) => setDetails(e.target.value)} />
-          <button type="button" className={btnPrimary + " h-10 px-4"} onClick={write} disabled={busy}>
-            {busy ? <Spin on /> : <Sparkles className="h-4 w-4" aria-hidden />} {draft ? "Write again" : "Write with AI"}
+          <button type="button" className={btnPrimary + " h-10 px-4"} onClick={write} disabled={!!busy}>
+            {busy === "write" ? <Spin on /> : <Sparkles className="h-4 w-4" aria-hidden />} {draft ? "Write again" : "Write with AI"}
           </button>
         </div>
       </div>
@@ -694,9 +745,63 @@ function PostComposer({ b, saveKeywords, onClose }: { b: DeskBusiness; saveKeywo
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <CopyButton text={draft.post} label="Copy post" />
             {draft.keyword && <span>Written to show up for “{draft.keyword}”</span>}
-            {draft.imageConcept && <span>Photo idea: {draft.imageConcept}</span>}
             <span className="ml-auto">{draft.post.length}/1500</span>
           </div>
+          {b.canPost ? (
+            <>
+              <div>
+                <label htmlFor={`scene-${b.id}`} className={label}>
+                  Photo (optional): what it should show
+                </label>
+                <div className="flex gap-2">
+                  <input id={`scene-${b.id}`} className={input + " h-10 flex-1"} value={scene} maxLength={300} onChange={(e) => setScene(e.target.value)} />
+                  <button type="button" className={btn + " h-10"} onClick={makePhoto} disabled={!!busy || posted || scene.trim().length < 3}>
+                    {busy === "photo" ? <Spin on /> : <ImagePlus className="h-4 w-4 text-brand" aria-hidden />} {busy === "photo" ? "Making the photo…" : photo ? "Make another" : "Make AI photo"}
+                  </button>
+                </div>
+              </div>
+              {photo && (
+                <div className="flex items-end gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={postImageUrl(photo)} alt={scene} className="w-full max-w-sm rounded-xl border border-border" />
+                  {!posted && (
+                    <button type="button" className={btn} onClick={() => setPhoto(null)} disabled={!!busy}>
+                      <Trash2 className="h-4 w-4" aria-hidden /> Remove photo
+                    </button>
+                  )}
+                </div>
+              )}
+              {posted ? (
+                <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[13px] text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="flex-1">Sent to Google. It can take a few minutes to show on the profile.</span>
+                  {b.mapsUrl && (
+                    <a href={b.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium underline">
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Check it on Google
+                    </a>
+                  )}
+                </div>
+              ) : confirming ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/50 px-3 py-2 text-[13px]">
+                  <span className="flex-1">Post this on {b.name}&apos;s Google profile{photo ? " with the photo" : " without a photo"}? Everyone will see it.</span>
+                  <button type="button" className={btn} onClick={() => setConfirming(false)} disabled={busy === "post"}>
+                    Cancel
+                  </button>
+                  <button type="button" className={btnPrimary + " px-3"} onClick={send} disabled={!!busy || !draft.post.trim()}>
+                    <Spin on={busy === "post"} /> Yes, post it
+                  </button>
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <button type="button" className={btnPrimary + " px-3"} onClick={() => setConfirming(true)} disabled={!!busy || !draft.post.trim()}>
+                    <Send className="h-4 w-4" aria-hidden /> Post on Google
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            draft.imageConcept && <p className="text-xs text-muted-foreground">Photo idea: {draft.imageConcept}</p>
+          )}
         </div>
       )}
     </section>
