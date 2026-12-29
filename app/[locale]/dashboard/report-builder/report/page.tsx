@@ -30,8 +30,9 @@ import { addEdit, editedData, type EditKey, type ReportEdits } from "@/lib/repor
 const TICK_MS = 10_000
 /** Starting a check is tried this many times when it fails on a blip, then it shows as failed. */
 const START_TRIES = 3
-/** A check still running this long after the page started following it is stuck: it shows as failed, with Try again. */
-const RUN_LIMIT_MS = 45 * 60_000
+/** A check still running this long after the page started following it is stuck: it shows as failed, with Try again.
+ *  The Google Maps and AI audits wait in DataForSEO's cheap queue, and stop themselves after an hour. */
+const RUN_LIMIT_MS = 100 * 60_000
 /** No answer in time: the server may have started the check anyway, so it isn't started again by itself. */
 const timedOut = (e: unknown) => ["ECONNABORTED", "ETIMEDOUT"].includes((e as { code?: string } | null)?.code ?? "")
 
@@ -610,7 +611,7 @@ export default function ReportBuilderReport() {
                   This crawls {inputs.web ? domainOf(inputs.web) : "the website"} once again and re-runs every section of this report, the Google Business Profile, the
                   rankings and the rest, instead of using saved results.
                 </p>
-                <p>It builds a new report with a new ID and takes about 2 to 8 minutes. This report stays in the history.</p>
+                <p>It builds a new report with a new ID and can take up to an hour. This report stays in the history.</p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

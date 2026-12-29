@@ -502,7 +502,7 @@ export const heroButtonPrimary =
 export function Progress({ step }: { step: AuditStep | null }) {
   const at = step ? STEPS.findIndex((s) => s.key === step) : 0
   return (
-    <Panel title="Auditing this profile" hint="This page updates by itself. Most audits finish in under a minute.">
+    <Panel title="Auditing this profile" hint="This page updates by itself. A new audit usually takes 20 to 40 minutes. You can leave the page: it keeps running.">
       <ol className="grid gap-3 sm:grid-cols-3">
         {STEPS.map((s, i) => {
           const done = i < at

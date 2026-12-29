@@ -3634,8 +3634,7 @@ export function BacklinksView({
           are one of the strongest off-page SEO signals — the more high-quality
           referring domains point to your site, the more authority and trust it
           tends to earn with search engines. Below you&apos;ll find your overall link
-          metrics, the dofollow vs nofollow split, and the highest-value pages
-          linking to you. This section is informational and doesn&apos;t affect your
+          metrics and the dofollow vs nofollow split{top.length > 0 && ", and the highest-value pages linking to you"}. This section is informational and doesn&apos;t affect your
           audit score.
         </p>
       </div>

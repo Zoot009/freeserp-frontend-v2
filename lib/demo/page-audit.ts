@@ -585,8 +585,6 @@ function linkGraph(pages: { url: string; title: string; statusCode: number }[]) 
 }
 
 function backlinks(anchor: number) {
-  const b = (domainStrength: number, domainFrom: string, urlFrom: string, pageTitle: string, anchorText: string, dofollow = true) =>
-    ({ domainStrength, domainFrom, urlFrom, pageTitle, anchor: anchorText, dofollow })
   return {
     target: DEMO_BRAND.domain,
     rank: 861,
@@ -599,16 +597,6 @@ function backlinks(anchor: number) {
     dofollow: 31_900_000,
     nofollow: 16_700_000,
     referringLinkTypes: { anchor: 41_200_000, image: 5_100_000, redirect: 1_800_000, canonical: 500_000 },
-    topBacklinks: [
-      b(942, "en.wikipedia.org", "https://en.wikipedia.org/wiki/Nike,_Inc.", "Nike, Inc. - Wikipedia", "nike.com"),
-      b(918, "www.nytimes.com", "https://www.nytimes.com/wirecutter/reviews/best-running-shoes/", "The Best Running Shoes | Wirecutter", "Nike Pegasus 41"),
-      b(901, "www.espn.com", "https://www.espn.com/nba/story/_/id/sneaker-watch", "Sneaker Watch: The best kicks of the season - ESPN", "Nike Basketball"),
-      b(884, "www.theverge.com", "https://www.theverge.com/tech/nike-app-redesign", "Nike's app redesign puts training first - The Verge", "Nike"),
-      b(872, "www.gq.com", "https://www.gq.com/story/best-sneakers", "The Best Sneakers of the Year | GQ", "Air Force 1"),
-      b(866, "www.runnersworld.com", "https://www.runnersworld.com/gear/a20865766/best-running-shoes/", "Best Running Shoes 2026 | Runner's World", "Nike Vomero 18"),
-      b(853, "hypebeast.com", "https://hypebeast.com/footwear/nike-air-max-day", "Nike Air Max Day release roundup - Hypebeast", "nike.com/launch"),
-      b(841, "www.forbes.com", "https://www.forbes.com/sites/retail/nike-direct", "Inside Nike's direct-to-consumer push - Forbes", "Nike", false),
-    ],
     firstSeen: "2017-03-14T00:00:00.000Z",
     lastSeen: new Date(anchor - DAY_MS).toISOString(),
     fetchedAt: new Date(anchor - 2 * 3_600_000).toISOString(),

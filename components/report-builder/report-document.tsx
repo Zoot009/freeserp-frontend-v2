@@ -413,8 +413,8 @@ export function ReportDocument({
         {!allDone && (
           <p className="mt-4 text-xs text-muted-foreground print:hidden">
             {shared
-              ? "This report is still being prepared. Each section appears here as it finishes, usually within a few minutes; this page updates by itself."
-              : "The sections fill in as each tool finishes, usually within 2 to 8 minutes. You can leave this page: the report is saved, and reopening it from the history carries on."}
+              ? "This report is still being prepared. Each section appears here as it finishes, the Google Maps and AI ones can take up to an hour; this page updates by itself."
+              : "The sections fill in as each tool finishes, most within 2 to 8 minutes, the Google Maps and AI ones within an hour. You can leave this page: the report is saved, and reopening it from the history carries on."}
           </p>
         )}
       </header>

@@ -7,7 +7,7 @@ import Link from "next/link"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { BUY_CREDITS_HREF, CREDIT_ACTION_KEYS, useCreditQuote, useCreditRates } from "@/lib/credits"
-import { ENGINE_NAMES, ENGINE_UNITS, MEASURED, PAGE_CHOICES, type AuditStatus, type MeasuredEngine } from "@/lib/aeo"
+import { ENGINE_NAMES, ENGINE_UNITS, OFFERED, PAGE_CHOICES, type AuditStatus, type MeasuredEngine } from "@/lib/aeo"
 import { Icon } from "@/components/dashboard/icons"
 import { CONFIRM_THRESHOLD, CreditCost, CreditCostConfirm } from "@/components/dashboard/credit-cost"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -32,7 +32,7 @@ export default function AeoAuditPage() {
 
   const [url, setUrl] = useState("")
   const [pages, setPages] = useState<(typeof PAGE_CHOICES)[number]>(10)
-  const [engines, setEngines] = useState<MeasuredEngine[]>([...MEASURED])
+  const [engines, setEngines] = useState<MeasuredEngine[]>(OFFERED.filter((e) => e !== "claude")) // Claude is most of a run's cost: opt-in
   const units = engines.reduce((n, e) => n + ENGINE_UNITS[e], 0)
   const quote = useCreditQuote(CREDIT_ACTION_KEYS.aeoAudit, units)
   // What each engine adds and the base, for the labels: off for worker-plan users, who don't pay in credits.
@@ -49,7 +49,7 @@ export default function AeoAuditPage() {
     if (!authLoading && !user) router.push("/login")
   }, [user, authLoading, router])
 
-  // Run audit: checks the form, then confirms the price when it's worth confirming (all five engines are 130 credits).
+  // Run audit: checks the form, then confirms the price when it's worth confirming (asking Claude is).
   const askToStart = () => {
     setError("")
     setShortOfCredits(false)
@@ -91,7 +91,7 @@ export default function AeoAuditPage() {
           <h1>AEO &amp; GEO Audit</h1>
           <div className="sub">
             See how ready a website is for AI answer engines: an AEO and a GEO score, readiness for ChatGPT, Claude, Perplexity,
-            Gemini, AI Overviews and Copilot, how often they actually cite the site, and a fix list ranked by impact.
+            Gemini, AI Overviews and Copilot, how often the engines you pick actually cite the site, and a fix list ranked by impact.
           </div>
         </div>
         <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -139,11 +139,11 @@ export default function AeoAuditPage() {
             AI engines to ask
           </span>
           <div className="row" style={{ gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-            {MEASURED.map((engine) => (
+            {OFFERED.map((engine) => (
               <label key={engine} className="row" style={{ gap: 6, cursor: "pointer", fontSize: 13 }}>
                 <Checkbox
                   checked={engines.includes(engine)}
-                  onCheckedChange={(on) => setEngines((list) => MEASURED.filter((e) => (e === engine ? on === true : list.includes(e))))}
+                  onCheckedChange={(on) => setEngines((list) => OFFERED.filter((e) => (e === engine ? on === true : list.includes(e))))}
                 />
                 {ENGINE_NAMES[engine]}
                 {price && <span className="muted tnum">· {price.of(engine)} credits</span>}
@@ -167,7 +167,7 @@ export default function AeoAuditPage() {
                 </button>
               ))}
             </div>
-            <span className="tiny muted">More pages take longer. An audit usually finishes in 2–5 minutes.</span>
+            <span className="tiny muted">More pages take longer. The AI engines&apos; answers can take up to an hour. You can leave the page: the audit keeps running.</span>
           </div>
         </div>
       </div>

@@ -120,7 +120,7 @@ export const RUNS: Record<RunKey, RunDef> = {
   page: pageAuditRun("single"),
   aeo: {
     async start(inp) {
-      const r = await api.post<any>("/api/aeo-audit", { url: inp.web, pages: 10, engines: ["chatgpt", "gemini", "ai-overviews"] })
+      const r = await api.post<any>("/api/aeo-audit", { url: inp.web, pages: 10, engines: ["chatgpt", "gemini"] })
       return r.audit.id
     },
     async poll(id) {

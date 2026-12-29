@@ -352,7 +352,7 @@ export default function ReportBuilderPage() {
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
               <span className="text-xs text-muted-foreground">
-                {ordered.length} {ordered.length === 1 ? "section" : "sections"}. The report fills in as each tool finishes, usually 2 to 8 minutes.
+                {ordered.length} {ordered.length === 1 ? "section" : "sections"}. The report fills in as each tool finishes, most in 2 to 8 minutes, the Google Maps and AI ones within an hour.
               </span>
               <button
                 type="button"
