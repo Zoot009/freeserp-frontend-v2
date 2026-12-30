@@ -209,8 +209,8 @@ function AddForm({ onAdded }: { onAdded: () => Promise<void> }) {
     setBusy(true)
     setError("")
     try {
-      // Google's listing can take up to a minute the first time: ask until it's in.
-      for (let i = 0; i < 60; i++) {
+      // Google's listing usually takes a minute the first time, at most 30 (the server's limit): ask until it's in.
+      for (let i = 0; i < 460; i++) {
         const r = await api.post<{ status: "pending" | "ready" }>(`${BASE}/desk`, { url: url.trim(), clientName: clientName.trim() })
         if (r.status === "ready") {
           setUrl("")

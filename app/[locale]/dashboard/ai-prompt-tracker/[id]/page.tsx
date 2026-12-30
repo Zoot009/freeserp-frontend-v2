@@ -100,6 +100,8 @@ const RUN_POLL_MS = 3000
  * the page polling forever.
  */
 const RUN_POLL_TIMEOUT_MS = 10 * 60_000
+/** The in-house account's ChatGPT and Gemini answers wait in a cheaper queue, for an hour at most. */
+const TEAM_POLL_TIMEOUT_MS = 65 * 60_000
 
 export default function LlmPromptListPage() {
   const router = useRouter()
@@ -234,7 +236,7 @@ export default function LlmPromptListPage() {
   useEffect(() => stopPolling, [stopPolling])
 
   const startPolling = useCallback(() => {
-    pollDeadline.current = Date.now() + RUN_POLL_TIMEOUT_MS
+    pollDeadline.current = Date.now() + (user?.inhouse ? TEAM_POLL_TIMEOUT_MS : RUN_POLL_TIMEOUT_MS)
     stopPolling()
     pollTimer.current = setInterval(() => {
       if (Date.now() > pollDeadline.current) {
@@ -245,7 +247,7 @@ export default function LlmPromptListPage() {
     }, RUN_POLL_MS)
     // Fire once immediately rather than waiting a full interval to show anything.
     void load(true)
-  }, [load, stopPolling])
+  }, [load, stopPolling, user?.inhouse])
 
   // Hand back to the state-derived poller once every run has settled.
   useEffect(() => {
@@ -316,7 +318,7 @@ export default function LlmPromptListPage() {
     const started = res.runIds?.length ?? 0
     if (started > 0) {
       toast.success(`Started ${started} run${started === 1 ? "" : "s"}.`, {
-        description: "Answers arrive in about a minute.",
+        description: user?.inhouse ? "Answers usually arrive in a few minutes." : "Answers arrive in about a minute.",
       })
     }
     if (res.refused > 0) {

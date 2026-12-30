@@ -28,8 +28,8 @@ export type ReviewList = Ready<{ reviews: Review[]; stats: Report["reviewStats"]
 export type Reply = Ready<{ reply: string }>
 
 const POLL_MS = 3_000
-/** Past DataForSEO's slowest answer and the server's own 3-minute limit. */
-const GIVE_UP_MS = 4 * 60_000
+/** Past the server's own limit, which answers first: 3 minutes, or 30 for the in-house account's cheaper queue. */
+const GIVE_UP_MS = 31 * 60_000
 
 /** POST until the answer is ready. One at a time: the next ask waits for the last answer. */
 export async function askUntilReady<T>(path: string, body: Record<string, unknown>, signal?: { cancelled: boolean }): Promise<Ready<T> | null> {

@@ -10,6 +10,6 @@ export interface DevRunCost {
   lines: { service: string; endpoint: string; option: string | null; calls: number; usd: number }[]
 }
 
-/** A report's cost now and before. A run whose price wasn't changed counts the same in both. */
+/** A report's cost now and before. A run with no old price counts the same in both. */
 export const runTotals = (runs: DevRunCost[]) =>
   runs.reduce((t, r) => ({ now: t.now + r.usd, before: t.before + (r.before ?? r.usd) }), { now: 0, before: 0 })

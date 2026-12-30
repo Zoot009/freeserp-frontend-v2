@@ -22,6 +22,8 @@ const TOOLS: Record<string, string> = {
   ads_analysis: "Ads analysis",
   llm_run: "AI prompt check",
   project_backlinks: "Project backlinks",
+  gmb: "GMB tools",
+  gbp_manager: "Review desk",
 }
 const usd = (n: number) => `$${n.toFixed(4)}`
 
@@ -36,7 +38,7 @@ function reportPath(pathname: string): string | null {
 }
 
 function Change({ now, before }: { now: number; before: number | null }) {
-  if (before == null) return <span className="muted">not changed</span>
+  if (before == null) return <span className="muted">no old price on record</span>
   const pct = Math.round((now / before - 1) * 100)
   return <span style={{ fontWeight: 600, color: pct < 0 ? "var(--pos)" : pct > 0 ? "var(--neg)" : undefined }}>{pct > 0 ? `+${pct}` : pct}%</span>
 }

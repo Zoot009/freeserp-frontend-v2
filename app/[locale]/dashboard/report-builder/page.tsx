@@ -151,9 +151,9 @@ export default function ReportBuilderPage() {
     try {
       const r = await api.post<{ found: Found; task?: string; note?: string }>("/api/report-builder/lookup", input)
       await apply(r.found)
-      // DataForSEO takes 10 to 60 seconds for a listing it hasn't fetched before.
+      // DataForSEO usually takes about a minute for a listing it hasn't fetched before (the cheaper queue).
       let task = r.task
-      for (const until = Date.now() + 90_000; task && Date.now() < until; ) {
+      for (const until = Date.now() + 5 * 60_000; task && Date.now() < until; ) {
         await new Promise((ok) => setTimeout(ok, 4000))
         const p = await api.get<{ found: Found | null }>(`/api/report-builder/lookup/${encodeURIComponent(task)}`)
         if (p.found) {
