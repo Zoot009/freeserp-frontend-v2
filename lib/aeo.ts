@@ -128,12 +128,12 @@ export const CATEGORIES: Category[] = ["CRAWL_ACCESS", "RENDERING", "STRUCTURED_
 
 export const EFFORT_LABELS: Record<Effort, string> = { LOW: "Low effort", MEDIUM: "Medium effort", HIGH: "High effort" }
 
-/** The engines an audit can show, in report order (MEASURED in the backend's visibility.ts). Not Copilot. */
+/** The engines an audit can ask, in report order (MEASURED in the backend's visibility.ts). Not Copilot. */
 export const MEASURED = ["chatgpt", "claude", "perplexity", "gemini", "ai-overviews"] as const
 export type MeasuredEngine = (typeof MEASURED)[number]
-/** The ones a new audit offers. AI Overviews is paused until its citations are read right (AEO_AI_OVERVIEWS_ENABLED in
- *  the backend); audits that asked it still show it. */
-export const OFFERED = MEASURED.filter((e) => e !== "ai-overviews")
+/** The ones the in-house team's new audits offer (TEAM_ENGINES in the backend's aeo.service.ts): not AI Overviews, until
+ *  its citations are read right. Audits that asked it still show it. */
+export const TEAM_ENGINES = MEASURED.filter((e) => e !== "ai-overviews")
 /** What each engine adds to the audit's price, in aeo.audit units (ENGINE_UNITS in the backend's visibility.ts). */
 export const ENGINE_UNITS: Record<MeasuredEngine, number> = { chatgpt: 1, claude: 20, perplexity: 2, gemini: 1, "ai-overviews": 1 }
 

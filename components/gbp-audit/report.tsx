@@ -498,11 +498,11 @@ export const heroButton =
 export const heroButtonPrimary =
   "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-brand bg-brand px-3 text-[13px] font-medium text-white transition-colors hover:bg-brand-deep disabled:opacity-60"
 
-/** While the audit runs: the three steps, with the current one spinning. */
-export function Progress({ step }: { step: AuditStep | null }) {
+/** While the audit runs: the three steps, with the current one spinning. `slow`: the in-house team's, on DataForSEO's cheap queue. */
+export function Progress({ step, slow }: { step: AuditStep | null; slow?: boolean }) {
   const at = step ? STEPS.findIndex((s) => s.key === step) : 0
   return (
-    <Panel title="Auditing this profile" hint="This page updates by itself. A new audit usually takes 20 to 40 minutes. You can leave the page: it keeps running.">
+    <Panel title="Auditing this profile" hint={`This page updates by itself. ${slow ? "A new audit usually takes 20 to 40 minutes. You can leave the page: it keeps running." : "Most audits finish in under a minute."}`}>
       <ol className="grid gap-3 sm:grid-cols-3">
         {STEPS.map((s, i) => {
           const done = i < at

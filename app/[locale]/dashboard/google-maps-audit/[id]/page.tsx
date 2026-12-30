@@ -381,7 +381,7 @@ export default function GoogleMapsAuditReportPage() {
 
       <div className="mt-5 space-y-5">
         {error && <Alarm>{error}</Alarm>}
-        {running && <Progress step={audit.progress?.step ?? null} />}
+        {running && <Progress step={audit.progress?.step ?? null} slow={!!user.inhouse} />}
         {audit.status === "FAILED" && audit.error && <Alarm>{audit.error}</Alarm>}
         {facts?.notes.map((n, i) => (
           <Notice key={i}>
