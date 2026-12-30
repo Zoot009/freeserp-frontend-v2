@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Building2, Check, FileStack, Globe, Grid3x3, History, Loader2, MapPin, Search, Sparkles, Tags, Youtube, Zap } from "lucide-react"
+import { Building2, Check, FileStack, Globe, Grid3x3, History, ListPlus, Loader2, MapPin, Search, Sparkles, Tags, Youtube, Zap } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api } from "@/lib/api"
 import { knownGeoCountry } from "@/hooks/use-geo-country"
@@ -11,8 +11,9 @@ import { LocationPicker } from "@/components/location-picker"
 import { searchLocations } from "@/lib/locations"
 import { DEFAULT_SCAN_RADIUS, GRID_SIZES, RADIUS_STEPS, nearestRadiusStep, toMeters, validateArea, type DistanceUnit } from "@/components/maps-tracker/grid"
 import { spacingCaption } from "@/components/maps-tracker/grid-controls"
-import { DELIVERABLES, GROUPS, def, fieldsFor, runsFor, type Deliverable, type Field, type StoredReport } from "@/lib/report-builder"
+import { DELIVERABLES, GROUPS, def, fieldsFor, inQueue, runsFor, type Deliverable, type Field, type StoredReport } from "@/lib/report-builder"
 import { domainOf, errorMessage } from "@/components/report-builder/runs"
+import { QueuePanel } from "@/components/report-builder/queue-panel"
 
 const box =
   "flex h-11 items-center gap-2.5 rounded-xl border border-border bg-background px-3 transition-colors focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20"
@@ -50,7 +51,12 @@ export default function ReportBuilderPage() {
   const [radius, setRadius] = useState(DEFAULT_SCAN_RADIUS.radius)
   const [unit, setUnit] = useState<DistanceUnit>(DEFAULT_SCAN_RADIUS.unit)
   const [error, setError] = useState("")
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<"" | "build" | "queue">("")
+  // "Added to the queue", or that it was built before.
+  const [queued, setQueued] = useState<{ text: string; id?: string } | null>(null)
+  const [queueVersion, setQueueVersion] = useState(0)
+  const [historyVersion, setHistoryVersion] = useState(0)
+  const reloadHistory = useCallback(() => setHistoryVersion((v) => v + 1), [])
   // The city the lookup chose, to name it in the picker; and whether the location was picked by hand.
   const [locLabel, setLocLabel] = useState<string | null>(null)
   const locPicked = useRef(false)
@@ -73,8 +79,9 @@ export default function ReportBuilderPage() {
   // The report follows the list's order, whatever order things were ticked in.
   const ordered = DELIVERABLES.map((d) => d.key).filter((k) => sel.includes(k))
 
-  const start = async () => {
+  const start = async (queue = false) => {
     setError("")
+    setQueued(null)
     if (!ordered.length) return setError("Choose at least one thing for the report.")
     const missing: string[] = []
     if (fields.has("maps") && !maps.trim()) missing.push("the Google Maps link")
@@ -88,7 +95,7 @@ export default function ReportBuilderPage() {
     // The tools behind the report take no more than these.
     if (fields.has("keyword") && kw.trim().length > 80) return setError("Keep the main keyword under 80 characters.")
     if (fields.has("name") && name.trim().length > 100) return setError("Keep the business name under 100 characters.")
-    setBusy(true)
+    setBusy(queue ? "queue" : "build")
     try {
       const { report, reused } = await api.post<{ report: StoredReport; reused: boolean }>("/api/report-builder/reports", {
         sel: ordered,
@@ -109,11 +116,28 @@ export default function ReportBuilderPage() {
             .filter((s) => s.length >= 2)
             .slice(0, 10),
         },
+        queue: queue || undefined,
       })
+      if (queue) {
+        const who = report.business || domainOf(report.inputs.web) || "The report"
+        if (reused) setQueued({ text: inQueue(report) ? `${who} is already in the queue.` : `${who} was already built with these details.`, id: report.id })
+        else {
+          setQueued({ text: `${who} was added to the queue. Fill in the next one; the sections stay ticked.` })
+          setQueueVersion((v) => v + 1)
+          reloadHistory()
+          // The next client's details start empty; the location and the grid stay.
+          for (const clear of [setMaps, setWeb, setKw, setSvc, setName, setYt]) clear("")
+          filled.current = {}
+          looked.current = ""
+          setLook({ busy: false, msg: "" })
+        }
+        setBusy("")
+        return
+      }
       router.push(`/dashboard/report-builder/report?id=${report.id}${reused ? "&cached=1" : ""}`)
     } catch (e) {
-      setError(errorMessage(e, "The report couldn't be started."))
-      setBusy(false)
+      setError(errorMessage(e, queue ? "The report couldn't be added to the queue." : "The report couldn't be started."))
+      setBusy("")
     }
   }
 
@@ -125,6 +149,8 @@ export default function ReportBuilderPage() {
     const key = JSON.stringify(input)
     if (auto && key === looked.current) return
     looked.current = key
+    // Another lookup, or the next client's form: this one's answer is no longer wanted.
+    const stale = () => looked.current !== key
     // Against the field's value now, not when the lookup started: typing while it runs wins.
     const put = (k: string, show: boolean, v: string | null, set: Dispatch<SetStateAction<string>>) =>
       show &&
@@ -135,6 +161,7 @@ export default function ReportBuilderPage() {
         return v
       })
     const apply = async (f: Found) => {
+      if (stale()) return
       put("name", fields.has("name"), f.name, setName)
       put("web", fields.has("website"), f.website, setWeb)
       put("kw", fields.has("keyword") || fields.has("maps"), f.keyword, setKw)
@@ -142,7 +169,7 @@ export default function ReportBuilderPage() {
       if (!fields.has("location") || locPicked.current || !f.countryCode) return
       // The business's city, as the location picker knows it; else its country.
       const city = f.city ? (await searchLocations(f.city, { country: f.countryCode })).find((l) => l.type === "City") : undefined
-      if (locPicked.current) return
+      if (locPicked.current || stale()) return
       setLoc(city?.code ?? f.countryCode)
       setCountry(f.countryCode)
       setLocLabel(city ? city.name : null)
@@ -153,7 +180,7 @@ export default function ReportBuilderPage() {
       await apply(r.found)
       // DataForSEO usually takes about a minute for a listing it hasn't fetched before (the cheaper queue).
       let task = r.task
-      for (const until = Date.now() + 5 * 60_000; task && Date.now() < until; ) {
+      for (const until = Date.now() + 5 * 60_000; task && !stale() && Date.now() < until; ) {
         await new Promise((ok) => setTimeout(ok, 4000))
         const p = await api.get<{ found: Found | null }>(`/api/report-builder/lookup/${encodeURIComponent(task)}`)
         if (p.found) {
@@ -161,11 +188,13 @@ export default function ReportBuilderPage() {
           task = undefined
         }
       }
+      if (stale()) return
       setLook({
         busy: false,
         msg: task ? "Google is slow to answer. Fill in the rest by hand, or try again in a minute." : (r.note ?? "Filled in. Check each field before you build the report."),
       })
     } catch (e) {
+      if (stale()) return
       looked.current = ""
       setLook({ busy: false, msg: errorMessage(e, "The business couldn't be looked up. Fill it in by hand.") })
     }
@@ -194,7 +223,8 @@ export default function ReportBuilderPage() {
         </div>
       </div>
 
-      <ReportHistory />
+      <QueuePanel version={queueVersion} onChange={reloadHistory} />
+      <ReportHistory version={historyVersion} />
 
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[15px] font-semibold tracking-tight">1. What goes in the report</h2>
@@ -354,16 +384,37 @@ export default function ReportBuilderPage() {
               <span className="text-xs text-muted-foreground">
                 {ordered.length} {ordered.length === 1 ? "section" : "sections"}. The report fills in as each tool finishes, most in 2 to 8 minutes, the Google Maps and AI ones within an hour.
               </span>
+              <span className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={start}
-                disabled={busy}
+                onClick={() => void start(true)}
+                disabled={!!busy}
+                title="Built on the server after the ones already in line. You can close the page."
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 text-sm font-semibold transition-colors hover:bg-muted disabled:opacity-60"
+              >
+                {busy === "queue" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ListPlus className="h-4 w-4" aria-hidden />} Add to queue
+              </button>
+              <button
+                type="button"
+                onClick={() => void start()}
+                disabled={!!busy}
                 className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:opacity-60"
               >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Zap className="h-4 w-4" aria-hidden />} Build report
+                {busy === "build" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Zap className="h-4 w-4" aria-hidden />} Build report
               </button>
+              </span>
             </div>
             {error && <p className="text-xs text-red-500">{error}</p>}
+            {queued && (
+              <p className="text-xs text-muted-foreground" role="status">
+                {queued.text}{" "}
+                {queued.id && (
+                  <Link href={`/dashboard/report-builder/report?id=${queued.id}`} className="font-medium text-brand hover:underline">
+                    Open it
+                  </Link>
+                )}
+              </p>
+            )}
           </section>
         </>
       )}
@@ -376,15 +427,15 @@ const TD = "px-3 py-2.5 align-top"
 const short = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short" })
 
 /** The reports built in the last 30 days, newest first; each opens without running anything again. */
-function ReportHistory() {
+function ReportHistory({ version }: { version: number }) {
   const [reports, setReports] = useState<StoredReport[] | null>(null)
   const [all, setAll] = useState(false)
   useEffect(() => {
     api.get<{ reports: StoredReport[] }>("/api/report-builder/reports").then(
       (r) => setReports(r.reports),
-      () => setReports([]),
+      () => setReports((cur) => cur ?? []),
     )
-  }, [])
+  }, [version])
   if (!reports) return null
   const shown = all ? reports : reports.slice(0, 5)
   return (
@@ -431,7 +482,9 @@ function ReportHistory() {
                       {titles.length > 2 && <span className="text-muted-foreground"> +{titles.length - 2} more</span>}
                     </td>
                     <td className={TD}>
-                      {done === total ? (
+                      {inQueue(r) ? (
+                        <span className="text-muted-foreground">{r.queue!.startedAt ? `Being built, ${done} of ${total}` : "In the queue"}</span>
+                      ) : done === total ? (
                         <span className="text-green-600 dark:text-green-400">Ready{failed ? `, ${failed} failed` : ""}</span>
                       ) : (
                         <span className="text-muted-foreground">

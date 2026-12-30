@@ -107,6 +107,8 @@ export type StoredReport = {
   shareToken?: string | null
   /** Built with "run fresh": its tools skip their caches. */
   fresh?: boolean
+  /** Set when the server's queue builds it; waiting or being built until `finishedAt`. */
+  queue?: { addedAt: string; startedAt?: string; finishedAt?: string }
   /** Numbers the team changed (see lib/report-figures.ts). Absent on reports from before. */
   scores?: AdjustedScores
   /** The team's inline edits of the sections, by run (lib/report-edits.ts). Absent on reports from before. */
@@ -114,6 +116,9 @@ export type StoredReport = {
   /** The ranking bar: every ranking shown this many places better (negative: worse). Absent on reports from before. */
   shift?: number
 }
+
+/** Whether the server's queue is still to build it, or building it: its tools aren't the page's to start. */
+export const inQueue = (r: Pick<StoredReport, "queue">) => !!r.queue && !r.queue.finishedAt
 
 /** A number the team can change: the old score keys (site, page, aeo, geo, score) or "section.field", as lib/report-figures.ts lists them. */
 export type ScoreKey = string

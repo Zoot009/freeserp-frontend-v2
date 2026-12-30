@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- run payloads are read loosely by the sections */
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, Check, History, Loader2, Pencil, Printer, RefreshCw, Share2 } from "lucide-react"
+import { ArrowLeft, Check, History, ListOrdered, Loader2, Pencil, Printer, RefreshCw, Share2 } from "lucide-react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError, errorReason, isTransient } from "@/lib/api"
-import { def, knownSections, readReport, runsFor, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey, type StoredReport } from "@/lib/report-builder"
+import { def, inQueue, knownSections, readReport, runsFor, type AdjustedScores, type Deliverable, type GbpPost, type Inputs, type RunKey, type ScoreAdjust, type ScoreKey, type StoredReport } from "@/lib/report-builder"
 import { RUNS, domainOf } from "@/components/report-builder/runs"
 import { DownloadSections } from "@/components/report-builder/download-sections"
 import { RankingBar } from "@/components/report-builder/ranking-bar"
@@ -36,7 +36,7 @@ const RUN_LIMIT_MS = 100 * 60_000
 /** No answer in time: the server may have started the check anyway, so it isn't started again by itself. */
 const timedOut = (e: unknown) => ["ECONNABORTED", "ETIMEDOUT"].includes((e as { code?: string } | null)?.code ?? "")
 
-type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean; scores: AdjustedScores; edits: ReportEdits; shift: number }
+type Plan = { id: string; createdAt: string; expiresAt: string; sel: Deliverable[]; inputs: Inputs; cached: boolean; hidden: Deliverable[]; shareToken: string | null; fresh: boolean; scores: AdjustedScores; edits: ReportEdits; shift: number; queue?: StoredReport["queue"] }
 
 export default function ReportBuilderReport() {
   const { user, loading } = useAuth()
@@ -106,7 +106,7 @@ export default function ReportBuilderReport() {
       setOff(hidden)
       editsRef.current = report.edits ?? {}
       savedShift.current = report.shift ?? 0
-      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true, scores: report.scores ?? {}, edits: editsRef.current, shift: report.shift ?? 0 })
+      setPlan({ id: report.id, createdAt: report.createdAt, expiresAt: report.expiresAt, sel: knownSections(report.sel), inputs: report.inputs, cached, hidden, shareToken: report.shareToken ?? null, fresh: report.fresh === true, scores: report.scores ?? {}, edits: editsRef.current, shift: report.shift ?? 0, queue: report.queue })
     }
     open().catch((e) => {
       if (alive.current) setMissing(e instanceof ApiError && e.status === 404 ? "This report has expired or doesn't exist. Reports are kept for 30 days." : errorReason(e, "The report couldn't be opened."))
@@ -123,8 +123,10 @@ export default function ReportBuilderReport() {
 
   // Store the runs' ids and outcomes with the report, one save after another so
   // an older view never lands last.
+  // The queue's own report is saved by the server.
+  const queued = !!plan && inQueue(plan)
   const persist = useCallback(() => {
-    if (!plan) return
+    if (!plan || queued) return
     const ids: Record<string, string> = {}
     const status: Record<string, "done" | "failed"> = {}
     const errors: Record<string, string> = {}
@@ -135,7 +137,7 @@ export default function ReportBuilderReport() {
     }
     const business = runsRef.current.gbp?.data?.facts?.business?.name ?? plan.inputs.name ?? null
     saving.current = saving.current.then(() => api.patch(`/api/report-builder/reports/${plan.id}`, { ids, status, errors, business }).catch(() => undefined))
-  }, [plan])
+  }, [plan, queued])
 
   useEffect(() => {
     if (!plan || !user?.inhouse) return
@@ -144,6 +146,22 @@ export default function ReportBuilderReport() {
     let stopped = false
     const tick = async () => {
       let changed = false
+      if (queued) {
+        // The server starts the checks; this page follows them as they appear, and takes over once it's done.
+        const report = await api.get<{ report: StoredReport }>(`/api/report-builder/reports/${plan.id}`).then((r) => r.report, () => null)
+        if (!alive.current || stopped) return
+        for (const k of report ? keys : []) {
+          if (runsRef.current[k]?.id || runsRef.current[k]?.state === "failed") continue
+          if (report!.ids[k]) setRun(k, { id: report!.ids[k], state: "running", since: Date.now() })
+          else if (report!.status[k] === "failed") setRun(k, { state: "failed", error: report!.errors[k] })
+          else if (runsRef.current[k]?.state !== "waiting") setRun(k, { state: "waiting" })
+          if (report!.ids[k] || report!.status[k]) started.current.add(k)
+        }
+        if (report && (!inQueue(report) || report.queue?.startedAt !== plan.queue?.startedAt)) {
+          setPlan((p) => (p ? { ...p, queue: report.queue } : p))
+          return
+        }
+      }
       for (const k of keys) {
         if (!alive.current || stopped) {
           // Leaving mid-tick: what started so far is still saved.
@@ -153,7 +171,7 @@ export default function ReportBuilderReport() {
         const r = runsRef.current[k]
         const runDef = RUNS[k]
         if (!r?.id) {
-          if (started.current.has(k)) continue
+          if (queued || started.current.has(k)) continue
           const dep = runDef.after ? runsRef.current[runDef.after] : undefined
           if (runDef.after && dep?.state !== "done") {
             if (dep?.state === "failed") {
@@ -206,14 +224,14 @@ export default function ReportBuilderReport() {
       }
       if (changed) persist()
       const open = keys.some((k) => !runsRef.current[k] || ["waiting", "running"].includes(runsRef.current[k]!.state))
-      if (open && alive.current) timer = setTimeout(tick, TICK_MS)
+      if ((open || queued) && alive.current) timer = setTimeout(tick, TICK_MS)
     }
     void tick()
     return () => {
       stopped = true
       clearTimeout(timer)
     }
-  }, [plan, user?.inhouse, setRun, persist, kick])
+  }, [plan, queued, user?.inhouse, setRun, persist, kick])
 
   // The team's inline edits, saved whole with the report one after another, behind the page's other saves (the
   // server keeps the last). Shown at once; a refused save puts them back and says why, in place.
@@ -502,6 +520,13 @@ export default function ReportBuilderReport() {
         </div>
       </div>
 
+      {queued && (
+        <p className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 text-[13px] print:hidden" role="status">
+          <ListOrdered className="h-4 w-4 shrink-0 text-brand" aria-hidden />
+          {plan.queue?.startedAt ? "The queue is building this report. You can close the page." : "This report is waiting in the queue. It starts when the ones before it are done."}
+        </p>
+      )}
+
       {plan.cached && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/30 bg-brand/5 px-4 py-3 text-[13px] print:hidden">
           <span className="flex items-center gap-2">
@@ -552,7 +577,8 @@ export default function ReportBuilderReport() {
           reload: () => void loadPosts(),
           busy: writing,
         }}
-        onRetry={retry}
+        // A failed check can be tried again once the queue is done with the report.
+        onRetry={queued ? undefined : retry}
         scores={plan.scores}
         onScore={setScore}
         gbpSave={gbpSave}

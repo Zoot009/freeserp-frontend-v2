@@ -285,7 +285,7 @@ export function ReportDocument({
   const content = (d: Deliverable) => {
     const r = runOf(d)
     if (r?.state === "failed") return <FailedNote what="This section couldn't be built." reason={r.error} onRetry={onRetry ? () => onRetry(d) : undefined} />
-    if (r?.state !== "done") return <Pending what={r?.state === "waiting" ? "Waiting for the check it builds on" : PENDING_TEXT[def(d).run]} detail="This section fills in by itself." />
+    if (r?.state !== "done") return <Pending what={r?.state === "waiting" ? "Waiting to start" : PENDING_TEXT[def(d).run]} detail="This section fills in by itself." />
     const run = def(d).run
     // The run's data with the team's inline edits, then the numbers they changed, then the ranking bar over both
     // (a typed score moves as much as the worked-out one), and what follows from each.
