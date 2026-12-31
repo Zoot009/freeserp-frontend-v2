@@ -4,6 +4,7 @@
 import { Document, Font, Page, pdf, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import {
+  askedFewer,
   askedHow,
   bandOf,
   CATEGORIES,
@@ -13,6 +14,7 @@ import {
   ENGINE_NAMES,
   fmtDay,
   overall,
+  questionsOf,
   type AeoReport as Report,
   type Fix,
   type Outcome,
@@ -417,7 +419,7 @@ function Visibility({ report }: { report: Report }) {
   const host = report.host.replace(/^www\./, "");
   const ours = (d: string) => d === host || d.endsWith(`.${host}`);
   const name = (m: VisibilitySummary) => ENGINE_NAMES[m.engine] ?? m.engine;
-  const first = measured.find((m) => m.questions?.length)?.questions ?? []; // the same questions, in the same order, for every engine
+  const first = questionsOf(measured);
   const questions = first.map((q) => q.question);
   const { market } = measured[0]!;
   const rivals = new Map<string, number>();
@@ -426,7 +428,7 @@ function Visibility({ report }: { report: Report }) {
   return (
     <Section
       title="Measured in AI answers"
-      lead={`We asked ${new Intl.ListFormat("en-GB").format(measured.map(name))} the same ${plural(questions.length, "question")} a customer${market ? ` in ${countryName(market.country)}` : ""} might ask, ${askedHow(first)}, and checked which sites the answers link to. Answers vary from run to run.`}
+      lead={`We asked ${new Intl.ListFormat("en-GB").format(measured.map(name))} the same ${plural(questions.length, "question")} a customer${market ? ` in ${countryName(market.country)}` : ""} might ask, ${askedHow(first)}, and checked which sites the answers link to.${askedFewer(measured)} Answers vary from run to run.`}
     >
       <View style={[s.row, { gap: 20, marginBottom: 14 }]} wrap={false}>
         <View style={{ width: 110 }}>
@@ -465,7 +467,7 @@ function Visibility({ report }: { report: Report }) {
           </Text>
           {measured.map((m) => {
             const r = m.questions?.[i];
-            const [word, color] = r?.outcome ? OUTCOME[r.outcome] : ["—", C.faint];
+            const [word, color] = r?.outcome ? OUTCOME[r.outcome] : [r ? "—" : "Not asked", C.faint];
             return (
               <Text key={m.engine} style={{ width: 54, textAlign: "center", fontSize: 7.5, color, fontWeight: r?.outcome === "cited" ? 700 : 500 }}>
                 {r?.position ? `${word} #${r.position}` : word}

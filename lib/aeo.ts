@@ -134,6 +134,10 @@ export type MeasuredEngine = (typeof MEASURED)[number]
 /** The ones the in-house team's new audits offer (TEAM_ENGINES in the backend's aeo.service.ts): not AI Overviews, until
  *  its citations are read right. Audits that asked it still show it. */
 export const TEAM_ENGINES = MEASURED.filter((e) => e !== "ai-overviews")
+/** The ones ticked for the team to start with, and how many of the 10 questions its audits ask Claude: TEAM_DEFAULT and
+ *  TEAM_MOST in the backend's aeo.service.ts. */
+export const TEAM_DEFAULT: MeasuredEngine[] = ["chatgpt", "gemini"]
+export const TEAM_CLAUDE_QUESTIONS = 5
 /** What each engine adds to the audit's price, in aeo.audit units (ENGINE_UNITS in the backend's visibility.ts). */
 export const ENGINE_UNITS: Record<MeasuredEngine, number> = { chatgpt: 1, claude: 20, perplexity: 2, gemini: 1, "ai-overviews": 1 }
 
@@ -175,6 +179,19 @@ export function askedHow(questions: { branded?: true }[]) {
   if (!branded) return "without naming the brand"
   if (branded === questions.length) return "each naming the brand"
   return `${questions.length - branded} without naming the brand and ${branded} naming it`
+}
+
+/** Every question asked, in order. The engines share one list, but one can be asked only the first few of it. */
+export const questionsOf = (measured: VisibilitySummary[]) =>
+  measured.reduce<QuestionResult[]>((all, m) => ((m.questions?.length ?? 0) > all.length ? m.questions! : all), [])
+
+/** Which engines were asked fewer questions, as sentences to put after another: " Claude was asked the first 5." */
+export function askedFewer(measured: VisibilitySummary[]) {
+  const total = questionsOf(measured).length
+  return measured
+    .filter((m) => m.questions?.length && m.questions.length < total)
+    .map((m) => ` ${ENGINE_NAMES[m.engine] ?? m.engine} was asked the first ${m.questions!.length}.`)
+    .join("")
 }
 
 /** Across the engines: the share of all their answers that link to the site. */

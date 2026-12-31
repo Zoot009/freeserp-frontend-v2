@@ -7,7 +7,7 @@ import Link from "next/link"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { BUY_CREDITS_HREF, CREDIT_ACTION_KEYS, useCreditQuote, useCreditRates } from "@/lib/credits"
-import { ENGINE_NAMES, ENGINE_UNITS, MEASURED, PAGE_CHOICES, TEAM_ENGINES, type AuditStatus, type MeasuredEngine } from "@/lib/aeo"
+import { ENGINE_NAMES, ENGINE_UNITS, MEASURED, PAGE_CHOICES, TEAM_CLAUDE_QUESTIONS, TEAM_DEFAULT, TEAM_ENGINES, type AuditStatus, type MeasuredEngine } from "@/lib/aeo"
 import { Icon } from "@/components/dashboard/icons"
 import { CONFIRM_THRESHOLD, CreditCost, CreditCostConfirm } from "@/components/dashboard/credit-cost"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -32,11 +32,12 @@ export default function AeoAuditPage() {
 
   const [url, setUrl] = useState("")
   const [pages, setPages] = useState<(typeof PAGE_CHOICES)[number]>(10)
-  // The in-house team's audits cost us less: no AI Overviews, Claude (most of a run's cost) opt-in, and a slower queue.
+  // The in-house team's audits cost us less: no AI Overviews, Claude (asked fewer questions) and Perplexity opt-in, and a slower queue.
   const team = !!user?.inhouse
   const offered: readonly MeasuredEngine[] = team ? TEAM_ENGINES : MEASURED
   const [picked, setPicked] = useState<MeasuredEngine[] | null>(null) // null until changed: the user loads after the first render
-  const engines = picked ?? offered.filter((e) => !team || e !== "claude")
+  const engines: readonly MeasuredEngine[] = picked ?? (team ? TEAM_DEFAULT : MEASURED)
+  const claudeFew = team && engines.includes("claude") ? ` Claude gets the first ${TEAM_CLAUDE_QUESTIONS}.` : ""
   const units = engines.reduce((n, e) => n + ENGINE_UNITS[e], 0)
   const quote = useCreditQuote(CREDIT_ACTION_KEYS.aeoAudit, units)
   // What each engine adds and the base, for the labels: off for worker-plan users, who don't pay in credits.
@@ -116,7 +117,7 @@ export default function AeoAuditPage() {
         action={CREDIT_ACTION_KEYS.aeoAudit}
         units={units}
         title="Run the audit"
-        description={`Asks ${new Intl.ListFormat("en-GB").format(engines.map((e) => ENGINE_NAMES[e]!))} 10 questions each.`}
+        description={`Asks ${new Intl.ListFormat("en-GB").format(engines.map((e) => ENGINE_NAMES[e]!))} 10 questions each.${claudeFew}`}
         open={confirmRun}
         onOpenChange={setConfirmRun}
         onConfirm={() => void start()}
@@ -155,7 +156,7 @@ export default function AeoAuditPage() {
             ))}
           </div>
           <span className="tiny muted">
-            Each engine answers 10 customer questions.
+            Each engine answers 10 customer questions.{claudeFew}
             {price && ` The crawl and checks are ${price.base} credits; each engine you tick adds its price.`}
           </span>
         </div>

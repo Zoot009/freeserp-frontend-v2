@@ -18,6 +18,7 @@ import {
   ChevronDown,
   Circle,
   CircleDot,
+  CircleDashed,
   CircleSlash,
   Code,
   Eye,
@@ -37,6 +38,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { CategoryMiniRing, GradeBadge, gradeColor, gradeStroke, RadarChart, sectionScoreToGrade } from "@/components/page-audit/audit-ui"
 import {
+  askedFewer,
   askedHow,
   CATEGORIES,
   CATEGORY_NAMES,
@@ -46,6 +48,7 @@ import {
   fmtDay,
   overall,
   points,
+  questionsOf,
   serious,
   where,
   type AeoReport,
@@ -328,6 +331,9 @@ const OUTCOME: Record<Outcome, { label: string; Icon: typeof Check; color: strin
   none: { label: "No AI answer shown", Icon: CircleSlash, color: "text-muted-foreground" },
 }
 const UNASKED = { label: "Couldn't ask", Icon: Minus, color: "text-muted-foreground" }
+const NOT_ASKED = { label: "Not asked", Icon: CircleDashed, color: "text-muted-foreground" }
+/** How one engine did on one question. An engine asked fewer questions has no result for the rest. */
+const outcomeOf = (r?: { outcome?: Outcome }) => (r?.outcome ? OUTCOME[r.outcome] : r ? UNASKED : NOT_ASKED)
 const engineName = (m: VisibilitySummary) => ENGINE_NAMES[m.engine] ?? m.engine
 
 /** Measured, not estimated: every engine's answers to the same customer questions, and which sites they link to. */
@@ -351,7 +357,7 @@ export function AiVisibility({ measured, host }: { measured: VisibilitySummary[]
       </Panel>
     )
   }
-  const first = asked.find((m) => m.questions?.length)?.questions ?? [] // the same questions, in the same order, for every engine
+  const first = questionsOf(asked)
   const questions = first.map((q) => q.question)
   const ours = (domain: string) => domain === host || domain.endsWith(`.${host}`)
   const { market, checkedAt } = asked[0]!
@@ -373,7 +379,7 @@ export function AiVisibility({ measured, host }: { measured: VisibilitySummary[]
       id="visibility"
       icon={MessageSquareText}
       title="Measured in AI answers"
-      hint={`We asked ${new Intl.ListFormat("en-GB").format(asked.map(engineName))} the same ${questions.length} questions a customer${market ? ` in ${countryName(market.country)}` : ""} might ask, ${askedHow(first)}, and checked which sites the answers link to${checkedAt ? `, on ${fmtDay(checkedAt)}` : ""}. Answers change from run to run.`}
+      hint={`We asked ${new Intl.ListFormat("en-GB").format(asked.map(engineName))} the same ${questions.length} questions a customer${market ? ` in ${countryName(market.country)}` : ""} might ask, ${askedHow(first)}, and checked which sites the answers link to${checkedAt ? `, on ${fmtDay(checkedAt)}` : ""}.${askedFewer(asked)} Answers change from run to run.`}
     >
       <div className="flex flex-col gap-6 p-4 lg:flex-row lg:items-center">
         <div className="flex items-center gap-4 lg:w-60">
@@ -435,7 +441,7 @@ export function AiVisibility({ measured, host }: { measured: VisibilitySummary[]
                   <span className="flex flex-wrap gap-x-4 gap-y-1 pl-6 md:contents">
                     {asked.map((m) => {
                       const r = m.questions?.[i]
-                      const { label, Icon, color } = r?.outcome ? OUTCOME[r.outcome] : UNASKED
+                      const { label, Icon, color } = outcomeOf(r)
                       return (
                         <span key={m.engine} title={`${engineName(m)}: ${label}`} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground md:justify-center">
                           <Icon className={`h-4 w-4 ${color}`} />
@@ -449,7 +455,7 @@ export function AiVisibility({ measured, host }: { measured: VisibilitySummary[]
                 <ul className="space-y-1 bg-muted/20 px-4 py-3 pl-11 text-xs text-muted-foreground">
                   {asked.map((m) => {
                     const r = m.questions?.[i]
-                    const { label, color } = r?.outcome ? OUTCOME[r.outcome] : UNASKED
+                    const { label, color } = outcomeOf(r)
                     const others = r?.cited.filter((d) => !ours(d)) ?? []
                     return (
                       <li key={m.engine}>
@@ -465,7 +471,7 @@ export function AiVisibility({ measured, host }: { measured: VisibilitySummary[]
           ))}
         </ol>
         <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
-          {[...Object.values(OUTCOME), UNASKED].map(({ label, Icon, color }) => (
+          {[...Object.values(OUTCOME), UNASKED, ...(askedFewer(asked) ? [NOT_ASKED] : [])].map(({ label, Icon, color }) => (
             <span key={label} className="inline-flex items-center gap-1.5">
               <Icon className={`h-3.5 w-3.5 ${color}`} />
               {label}
