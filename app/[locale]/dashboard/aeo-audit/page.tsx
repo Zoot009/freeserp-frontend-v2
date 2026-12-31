@@ -12,6 +12,7 @@ import { Icon } from "@/components/dashboard/icons"
 import { CONFIRM_THRESHOLD, CreditCost, CreditCostConfirm } from "@/components/dashboard/credit-cost"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ReportHistory } from "@/components/dashboard/report-history"
+import { AuditQueuePanel } from "@/components/dashboard/audit-queue"
 import { aeoAuditDemoRow } from "@/lib/demo/aeo-audit"
 
 // The ReportHistory panel knows four states; an audit has more phases than that.
@@ -49,17 +50,26 @@ export default function AeoAuditPage() {
   const submittingRef = useRef(false)
   const [error, setError] = useState("")
   const [shortOfCredits, setShortOfCredits] = useState(false)
+  // The team's queue: audits added from here, and how many of its audits have finished.
+  const [queued, setQueued] = useState(0)
+  const [finished, setFinished] = useState(0)
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/login")
   }, [user, authLoading, router])
 
-  // Run audit: checks the form, then confirms the price when it's worth confirming (all five engines are 130 credits).
-  const askToStart = () => {
+  const formOk = () => {
     setError("")
     setShortOfCredits(false)
-    if (!url.trim()) return setError("Enter a website, e.g. example.com.")
-    if (!engines.length) return setError("Pick at least one AI engine.")
+    if (!url.trim()) setError("Enter a website, e.g. example.com.")
+    else if (!engines.length) setError("Pick at least one AI engine.")
+    else return true
+    return false
+  }
+
+  // Run audit: checks the form, then confirms the price when it's worth confirming (all five engines are 130 credits).
+  const askToStart = () => {
+    if (!formOk()) return
     if (quote.applies && (quote.cost ?? 0) >= CONFIRM_THRESHOLD) setConfirmRun(true)
     else void start()
   }
@@ -78,6 +88,22 @@ export default function AeoAuditPage() {
       setStarting(false)
       submittingRef.current = false
     }
+  }
+
+  // Keeps the engines and pages picked, ready for the next site.
+  const addToQueue = async () => {
+    if (!formOk() || submittingRef.current) return
+    submittingRef.current = true
+    setStarting(true)
+    try {
+      await api.post("/api/audit-queue", { tool: "aeo", url: url.trim(), pages, engines })
+      setUrl("")
+      setQueued((n) => n + 1)
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Couldn't add it to the queue. Please try again.")
+    }
+    setStarting(false)
+    submittingRef.current = false
   }
 
   if (authLoading) {
@@ -100,6 +126,11 @@ export default function AeoAuditPage() {
           </div>
         </div>
         <div className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {team && (
+            <button type="button" onClick={() => void addToQueue()} disabled={starting} className="btn" title="Runs after the ones already in line, charged when it starts. You can close the page.">
+              Add to queue
+            </button>
+          )}
           <button type="button" onClick={askToStart} disabled={starting} className="btn primary">
             {starting ? (
               "Starting…"
@@ -199,7 +230,10 @@ export default function AeoAuditPage() {
         </div>
       )}
 
+      {team && <AuditQueuePanel tool="aeo" version={queued} onFinish={setFinished} />}
+
       <ReportHistory<AuditListItem>
+        key={finished}
         path="/api/aeo-audit"
         demo={aeoAuditDemoRow()}
         emptyText="No AEO audits yet. Run your first one above."

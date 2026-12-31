@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
 import Link from "next/link"
-import { Camera, Database, Globe, Grid3x3, KeyRound, Link2, Megaphone, Search, Star, Store, Zap } from "lucide-react"
+import { Camera, Database, Globe, Grid3x3, KeyRound, Link2, ListPlus, Megaphone, Search, Star, Store, Zap } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { api, ApiError } from "@/lib/api"
 import { BUY_CREDITS_HREF, CREDIT_ACTION_KEYS } from "@/lib/credits"
 import { CACHE_DAYS, type AuditListItem, type AuditStatus } from "@/lib/gbp-audit"
 import { CreditCost } from "@/components/dashboard/credit-cost"
 import { ReportHistory } from "@/components/dashboard/report-history"
+import { AuditQueuePanel } from "@/components/dashboard/audit-queue"
 import { demoMapsAuditRow } from "@/lib/demo/maps-audit"
 
 // The ReportHistory panel's four states.
@@ -51,12 +52,16 @@ export default function GoogleMapsAuditPage() {
   const submittingRef = useRef(false)
   const [error, setError] = useState("")
   const [shortOfCredits, setShortOfCredits] = useState(false)
+  // The team's queue: audits added from here, and how many of its audits have finished.
+  const team = !!user?.inhouse
+  const [queued, setQueued] = useState(0)
+  const [finished, setFinished] = useState(0)
 
   useEffect(() => {
     if (!authLoading && !user) router.push("/login")
   }, [user, authLoading, router])
 
-  const start = async () => {
+  const start = async (queue = false) => {
     setError("")
     setShortOfCredits(false)
     if (!url.trim()) {
@@ -67,6 +72,15 @@ export default function GoogleMapsAuditPage() {
     submittingRef.current = true
     setStarting(true)
     try {
+      if (queue) {
+        await api.post("/api/audit-queue", { tool: "gbp", url: url.trim(), keyword: keyword.trim() || null })
+        setUrl("")
+        setKeyword("")
+        setQueued((n) => n + 1)
+        setStarting(false)
+        submittingRef.current = false
+        return
+      }
       const { audit } = await api.post<{ audit: { id: string } }>("/api/gbp-audit", { url: url.trim(), keyword: keyword.trim() || null })
       // Left true while navigating away, so a stray click can't start a second audit.
       router.push(`/dashboard/google-maps-audit/${audit.id}`)
@@ -134,15 +148,28 @@ export default function GoogleMapsAuditPage() {
               />
             </span>
           </label>
-          <button
-            type="button"
-            onClick={start}
-            disabled={starting}
-            className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <Zap className="h-4 w-4" aria-hidden />
-            {starting ? "Starting…" : "Run audit"}
-          </button>
+          <span className="flex flex-wrap gap-2">
+            {team && (
+              <button
+                type="button"
+                onClick={() => void start(true)}
+                disabled={starting}
+                title="Runs after the ones already in line, charged when it starts. You can close the page."
+                className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-card px-5 text-sm font-semibold transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <ListPlus className="h-4 w-4" aria-hidden /> Add to queue
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void start()}
+              disabled={starting}
+              className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-deep disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Zap className="h-4 w-4" aria-hidden />
+              {starting ? "Starting…" : "Run audit"}
+            </button>
+          </span>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3 text-xs text-muted-foreground">
@@ -175,6 +202,8 @@ export default function GoogleMapsAuditPage() {
         </div>
       )}
 
+      {team && <AuditQueuePanel tool="gbp" version={queued} onFinish={setFinished} />}
+
       <div className="mt-5 grid gap-3 md:grid-cols-3">
         {STEPS.map(({ icon: StepIcon, title, text }, i) => (
           <div key={title} className="flex items-start gap-3 rounded-2xl border border-border bg-card p-4">
@@ -203,6 +232,7 @@ export default function GoogleMapsAuditPage() {
       </div>
 
       <ReportHistory<AuditListItem>
+        key={finished}
         path="/api/gbp-audit"
         demo={demoMapsAuditRow()}
         emptyText="No Google Maps audits yet. Paste a link above to run your first one."
