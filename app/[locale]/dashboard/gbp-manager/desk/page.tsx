@@ -40,6 +40,8 @@ type DeskBusiness = {
   /** New reviews to do and Google posts the team hasn't dealt with yet. */
   unseen: { reviews: number; posts: number }
 }
+/** Connected in the manager but not on the desk: on its way, or why it didn't get there (null: not known). */
+type MissingBusiness = { id: string; name: string; city: string; client: { name: string } | null; adding: boolean; error: string | null }
 type DeskReview = {
   id: string
   businessId: string
@@ -83,12 +85,15 @@ function forClient(r: DeskReview, reply: string) {
 export default function ReviewDeskPage() {
   const { user, loading } = useAuth()
   const [businesses, setBusinesses] = useState<DeskBusiness[] | null>(null)
+  const [missing, setMissing] = useState<MissingBusiness[]>([])
   const [tab, setTab] = useState<Status>("NEW")
   const [q, setQ] = useState("")
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [error, setError] = useState("")
 
   const load = useCallback(async () => {
+    // Extra: an API older than this page doesn't have it.
+    void api.get<MissingBusiness[]>(`${BASE}/desk/missing`).then(setMissing, () => setMissing([]))
     try {
       setBusinesses(await api.get<DeskBusiness[]>(`${BASE}/desk`))
     } catch (e) {
@@ -101,8 +106,19 @@ export default function ReviewDeskPage() {
     if (user?.inhouse) void load()
   }, [user?.inhouse, load])
 
-  // While a business is being read or its replies written, look again every few seconds.
-  const busy = businesses?.some((b) => b.checking || b.drafting)
+  const addMissing = async () => {
+    setError("")
+    try {
+      await api.post(`${BASE}/desk/missing`, {})
+      await load()
+    } catch (e) {
+      setError(errorReason(e, "The businesses couldn't be added."))
+    }
+  }
+
+  // While a business is being added, read or its replies written, look again every few seconds.
+  const adding = missing.filter((m) => m.adding).length
+  const busy = adding > 0 || businesses?.some((b) => b.checking || b.drafting)
   useEffect(() => {
     if (!busy) return
     const t = setInterval(() => void load(), 5000)
@@ -155,6 +171,31 @@ export default function ReviewDeskPage() {
       </div>
 
       <AddForm onAdded={load} />
+
+      {missing.length > 0 && (
+        <section className={card + " mb-4"}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold">
+              {missing.length} connected business{missing.length === 1 ? " isn't" : "es aren't"} on the desk
+            </h2>
+            <button type="button" className={btn} onClick={addMissing} disabled={adding === missing.length}>
+              {adding ? <Spin on /> : <Plus className="h-4 w-4" aria-hidden />} {adding ? `Adding ${adding}…` : "Add to the desk"}
+            </button>
+          </div>
+          <ul className="mt-2 max-h-60 divide-y divide-border overflow-y-auto" data-lenis-prevent>
+            {missing.map((m) => (
+              <li key={m.id} className="py-2 text-[13px]">
+                <b className="font-semibold">{m.client?.name ?? "No client"}</b>{" "}
+                <span className="text-muted-foreground">
+                  {m.name}
+                  {m.city && ` · ${m.city}`}
+                </span>
+                {m.adding ? <span className="text-muted-foreground"> · Adding…</span> : m.error && <span className="text-red-600 dark:text-red-400"> · {m.error}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Review status">
         {STEPS.map((s) => (
@@ -301,7 +342,7 @@ function ClientItem({
   return (
     <li className="py-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1 text-left hover:text-brand">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-[min(100%,26rem)] flex-1 items-center gap-2 rounded-lg py-1 text-left hover:text-brand">
           <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden />
           <b className="font-semibold">{b.clientName}</b>
           <span className="truncate text-muted-foreground">
@@ -333,7 +374,7 @@ function ClientItem({
             `Added ${day(b.createdAt)} · checked ${day(b.checkedAt)}`
           )}
         </span>
-        <span className="flex gap-1.5">
+        <span className="flex flex-wrap gap-1.5">
           <button type="button" className={btn + " px-2.5"} onClick={rename} aria-label={`Rename ${b.clientName}`}>
             <Pencil className="h-4 w-4" aria-hidden />
           </button>

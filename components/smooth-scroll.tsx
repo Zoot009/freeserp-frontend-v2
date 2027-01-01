@@ -17,8 +17,9 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
     // location-picker popover…) must keep native wheel scrolling — Lenis
     // otherwise swallows the wheel events and those lists can't scroll at all.
     // `prevent` is called for every node in the event path; returning true
-    // hands the event back to the browser. data-lenis-prevent also works and
-    // is used by one-off components.
+    // hands the event back to the browser. Anything inside role="dialog" (every
+    // Radix dialog, sheet and popover) is covered; data-lenis-prevent also works
+    // and is used by one-off components.
     const NATIVE_SCROLL_CLASSES = ["dd-menu", "modal-b", "aw-body", "chatpanel-msgs", "fs-location-popover"]
     const lenis = new Lenis({
       duration: 1.2,
@@ -27,6 +28,9 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
       smoothWheel: true,
       prevent: (node) =>
         NATIVE_SCROLL_CLASSES.some((cls) => node.classList?.contains(cls)) ||
+        node.getAttribute?.("role") === "dialog" ||
+        // A modal Radix layer has locked the page: wheeling its backdrop must not move what's behind.
+        document.body.hasAttribute("data-scroll-locked") ||
         node.hasAttribute?.("data-lenis-prevent"),
     })
 

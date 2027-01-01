@@ -234,6 +234,16 @@
     padding-right: 0 !important;
     margin-right: 0 !important;
   }
+  /* Its lock is `overflow: hidden` on the body, which only reaches the page when
+   * html's own overflow is `visible`. Ours is `clip` (above), so the page kept
+   * scrolling behind open dialogs, and the body became a scroll container, which
+   * threw the sticky top bar off screen. Lock html instead of the body. */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden;
+  }
+  html > body[data-scroll-locked] {
+    overflow: clip visible !important;
+  }
   /* Webkit scrollbar styling for html and body */
   html::-webkit-scrollbar,
   body::-webkit-scrollbar {

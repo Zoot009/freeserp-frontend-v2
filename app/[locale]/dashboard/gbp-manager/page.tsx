@@ -465,6 +465,8 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
   const [clientId, setClientId] = useState("")
   const [newName, setNewName] = useState("")
   const [newFiverr, setNewFiverr] = useState("")
+  // Bumped when the search changes or the dialog closes, so pages still loading for the old list are dropped.
+  const run = useRef(0)
 
   const fetchPage = useCallback(
     (search: string, cursor?: string) =>
@@ -473,41 +475,51 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
   )
 
   useEffect(() => {
-    let live = true
+    const mine = ++run.current
     setItems(null)
+    setNext(null)
+    setMore(false)
     setPicked(new Set())
     setError("")
     const t = setTimeout(() => {
       fetchPage(q).then(
         (r) => {
-          if (!live) return
+          if (run.current !== mine) return
           setItems(r.items)
           setNext(r.next)
         },
         (e) => {
-          if (!live) return
+          if (run.current !== mine) return
           setError(errorReason(e, "Google's list of businesses couldn't be loaded."))
           setItems([])
         },
       )
     }, 350)
     return () => {
-      live = false
+      run.current++
       clearTimeout(t)
     }
   }, [q, fetchPage])
 
-  const loadMore = async () => {
-    if (!next) return
+  /** The next page; or, to select everything, every page left, ticking each page's businesses as it arrives. */
+  const loadMore = async (selectAll = false) => {
+    const mine = run.current
     setMore(true)
+    setError("")
     try {
-      const r = await fetchPage(q, next)
-      setItems((old) => [...(old ?? []), ...r.items.filter((l) => !old?.some((o) => o.googleLocation === l.googleLocation))])
-      setNext(r.next)
+      for (let cursor = next; cursor; ) {
+        const r = await fetchPage(q, cursor)
+        if (run.current !== mine) return
+        setItems((old) => [...(old ?? []), ...r.items.filter((l) => !old?.some((o) => o.googleLocation === l.googleLocation))])
+        setNext(r.next)
+        if (!selectAll) break
+        setPicked((old) => new Set([...old, ...r.items.filter((l) => !l.connected).map((l) => l.googleLocation)]))
+        cursor = r.next
+      }
     } catch (e) {
-      setError(errorReason(e, "More businesses couldn't be loaded."))
+      if (run.current === mine) setError(errorReason(e, selectAll ? "Not every business could be loaded. Select all again to carry on." : "More businesses couldn't be loaded."))
     } finally {
-      setMore(false)
+      if (run.current === mine) setMore(false)
     }
   }
 
@@ -567,7 +579,12 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
   }
 
   const open = items?.filter((l) => !l.connected) ?? []
-  const allPicked = open.length > 0 && open.every((l) => picked.has(l.googleLocation))
+  const allPicked = !next && open.length > 0 && open.every((l) => picked.has(l.googleLocation))
+  const toggleAll = () => {
+    if (allPicked) return setPicked(new Set())
+    setPicked(new Set(open.map((l) => l.googleLocation)))
+    void loadMore(true)
+  }
   const toggle = (id: string) =>
     setPicked((old) => {
       const n = new Set(old)
@@ -577,18 +594,13 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
     })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" role="dialog" aria-modal aria-label="Add a business">
-      <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-5 shadow-xl">
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[15px] font-semibold">Add a business</h2>
-            <p className="text-[13px] text-muted-foreground">Businesses {account.googleEmail} manages on Google.</p>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="mb-3 rounded-xl border border-border p-3">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Add a business</DialogTitle>
+          <DialogDescription>Businesses {account.googleEmail} manages on Google.</DialogDescription>
+        </DialogHeader>
+        <div className="rounded-xl border border-border p-3">
           <label htmlFor="add-client" className={label}>
             Client (owns the businesses you add)
           </label>
@@ -608,26 +620,27 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
             </div>
           )}
         </div>
-        <input className={input} placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        <div className="mt-3 max-h-[55vh] overflow-y-auto">
-          <ErrorLine>{error}</ErrorLine>
+        <input className={input + " shrink-0"} placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <ErrorLine>{error}</ErrorLine>
+        <div className="min-h-24 flex-1 overflow-y-auto">
           {!items ? (
             <Loading>Asking Google…</Loading>
           ) : items.length === 0 ? (
             !error && <p className="py-2 text-[13px] text-muted-foreground">No businesses found on this Google account.</p>
           ) : (
             <ul className="divide-y divide-border">
-              {open.length > 1 && (
+              {(open.length > 1 || next) && (
                 <li className="py-2 text-[13px]">
                   <label className="flex cursor-pointer items-center gap-3 font-medium">
                     <input
                       type="checkbox"
                       className="h-4 w-4"
                       checked={allPicked}
-                      disabled={!!busy}
-                      onChange={() => setPicked(allPicked ? new Set() : new Set(open.map((l) => l.googleLocation)))}
+                      disabled={!!busy || more}
+                      onChange={toggleAll}
                     />
-                    Select all shown
+                    {q.trim() ? "Select all matches" : "Select all businesses"}
+                    {more && <span className="font-normal text-muted-foreground">Loading… {items.length} so far</span>}
                   </label>
                 </li>
               )}
@@ -664,22 +677,22 @@ function AddBusiness({ account, clients, onClose, onAdded }: { account: GoogleAc
             </ul>
           )}
           {next && items && (
-            <button type="button" className={btn + " mt-2 w-full"} onClick={loadMore} disabled={more}>
+            <button type="button" className={btn + " mt-2 w-full"} onClick={() => loadMore()} disabled={more}>
               <Spin on={more} /> Show more
             </button>
           )}
         </div>
         {picked.size > 0 && (
-          <div className="mt-3 flex items-center justify-end gap-2 border-t border-border pt-3">
-            <button type="button" className={btn} disabled={!!busy} onClick={() => setPicked(new Set())}>
+          <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+            <button type="button" className={btn} disabled={!!busy || more} onClick={() => setPicked(new Set())}>
               Clear
             </button>
-            <button type="button" className={btnPrimary + " px-4"} disabled={!!busy} onClick={addPicked}>
+            <button type="button" className={btnPrimary + " px-4"} disabled={!!busy || more} onClick={addPicked}>
               <Spin on={busy === "picked"} /> Add selected ({picked.size})
             </button>
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
