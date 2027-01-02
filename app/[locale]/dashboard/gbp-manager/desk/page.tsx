@@ -57,6 +57,8 @@ type DeskReview = {
   statusAt: string | null
   business: { clientName: string; name: string; city: string | null; mapsUrl: string | null; client: { fiverrUrl: string | null } | null }
 }
+/** AI overview: what a client's reviews say, and a message for Fiverr pitching the help they call for. */
+type Overview = { summary: string; praise: string[]; complaints: string[]; pitch: string }
 type GooglePost = { publishedAt: string | null; text: string | null; url: string | null; image: string | null; links: { title: string | null; url: string }[]; unseen: boolean }
 
 const STEPS: { key: Status; label: string }[] = [
@@ -406,8 +408,9 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
   const [view, setView] = useState<"reviews" | "posts">("reviews")
   const saved = (b.keywords ?? []).join(", ") // none from an API older than this page
   const [keywords, setKeywords] = useState(saved)
-  const [busy, setBusy] = useState<"" | "keywords" | "download" | "drafts">("")
+  const [busy, setBusy] = useState<"" | "keywords" | "download" | "drafts" | "overview">("")
   const [error, setError] = useState("")
+  const [overview, setOverview] = useState<Overview | null>(null)
   useEffect(() => setKeywords(saved), [saved])
   const typed = keywords.split(",").map((k) => k.trim()).filter(Boolean)
   const dirty = typed.join(", ") !== saved
@@ -418,7 +421,7 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
     await api.patch(`${BASE}/desk/${b.id}`, { keywords: typed })
     await onChanged()
   }
-  const run = async (what: "keywords" | "download" | "drafts", fn: () => Promise<unknown>, fail: string) => {
+  const run = async (what: "keywords" | "download" | "drafts" | "overview", fn: () => Promise<unknown>, fail: string) => {
     setBusy(what)
     setError("")
     try {
@@ -440,6 +443,9 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
       },
       "The replies couldn't be written.",
     )
+  // One AI call a click; nothing is stored.
+  const writeOverview = () =>
+    run("overview", async () => setOverview(await api.post<Overview>(`${BASE}/desk/${b.id}/overview`, {})), "The overview couldn't be written.")
   const download = () =>
     run(
       "download",
@@ -522,6 +528,15 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
                 {b.drafting ? "Writing replies…" : "Write AI reply for all"}
               </button>
             )}
+            <button
+              type="button"
+              className={btn}
+              onClick={() => void writeOverview()}
+              disabled={!!busy}
+              title="What this client's reviews say, with a message for Fiverr pitching what would help them"
+            >
+              {busy === "overview" ? <Spin on /> : <Sparkles className="h-4 w-4 text-brand" aria-hidden />} {overview ? "Write overview again" : "AI overview"}
+            </button>
             <button type="button" className={btn} onClick={() => void download()} disabled={!!busy || !b.counts[tab]}>
               {busy === "download" ? <Spin on /> : <Download className="h-4 w-4" aria-hidden />} Download PDF
             </button>
@@ -531,8 +546,54 @@ function ClientPanel({ b, tab, onChanged }: { b: DeskBusiness; tab: Status; onCh
       <div className="mb-2">
         <ErrorLine>{error}</ErrorLine>
       </div>
+      {view === "reviews" && overview && <OverviewBox b={b} overview={overview} onClose={() => setOverview(null)} />}
       {view === "reviews" ? <ReviewList b={b} tab={tab} onChanged={onChanged} /> : <PostList b={b} onChanged={onChanged} saveKeywords={saveKeywords} />}
     </div>
+  )
+}
+
+/** The AI overview: what customers say, for the team, and the Fiverr message, editable before it's copied. */
+function OverviewBox({ b, overview, onClose }: { b: DeskBusiness; overview: Overview; onClose: () => void }) {
+  const [pitch, setPitch] = useState(overview.pitch)
+  useEffect(() => setPitch(overview.pitch), [overview.pitch])
+  const points = (title: string, items: string[]) =>
+    items.length > 0 && (
+      <div>
+        <div className="text-xs font-medium text-muted-foreground">{title}</div>
+        <ul className="list-disc pl-4">
+          {items.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      </div>
+    )
+  return (
+    <section className="mb-3 rounded-xl border border-border bg-card p-3 text-[13px]" aria-label={`AI overview of ${b.clientName}'s reviews`}>
+      <div className="mb-1.5 flex items-center gap-2">
+        <Sparkles className="h-4 w-4 text-brand" aria-hidden />
+        <span className="font-semibold">AI overview of the reviews</span>
+        <button type="button" onClick={onClose} className="ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Close the overview">
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      <p className="leading-relaxed">{overview.summary}</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {points("Customers like", overview.praise)}
+        {points("They complain about", overview.complaints)}
+      </div>
+      <label htmlFor={`pitch-${b.id}`} className={label + " mt-3"}>
+        Message for Fiverr
+      </label>
+      <textarea id={`pitch-${b.id}`} value={pitch} onChange={(e) => setPitch(e.target.value)} rows={5} className={textarea + " text-[13px] leading-relaxed"} />
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <CopyButton text={pitch} label="Copy for Fiverr" />
+        {b.client?.fiverrUrl && (
+          <a href={b.client.fiverrUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline">
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Client on Fiverr
+          </a>
+        )}
+      </div>
+    </section>
   )
 }
 
